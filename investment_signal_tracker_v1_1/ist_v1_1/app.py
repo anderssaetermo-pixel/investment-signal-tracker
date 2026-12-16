@@ -12,13 +12,19 @@ from tracker import ASSETS,FX,FX_CROSS,RELATED,REGIONS,screen,features,fundament
 
 from portfolio_builder import build_proposal, evaluate_candidates, HORIZONS
 from portfolio_tracking import render_portfolio_page, render_proposal_save
+from radar_ui import render_news_page,render_weather_page
+from weather_engine import exposures
 from risk_engine import BENCHMARKS, BENCHMARK_NAMES, benchmark_for, enrich, risk_fundamentals, LABELS
 
 st.set_page_config(page_title="Investment Signal Tracker",page_icon="📈",layout="wide")
 st.markdown("""<style>
-.block-container{max-width:1420px;padding-top:1.6rem;padding-bottom:3rem}
-[data-testid="stSidebar"]{background:#eaf0f6;border-right:1px solid #d5dfe9}
+.block-container{max-width:1400px;padding-top:1.7rem;padding-bottom:3rem}
+[data-testid="stMainBlockContainer"]{padding-left:2.2rem;padding-right:2.2rem}
+[data-testid="stSidebar"]{background:#f0f4f7;border-right:1px solid #dce5eb}
+[data-testid="stSidebar"] [data-testid="stVerticalBlock"]{gap:.65rem}
 [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p{color:#34465a}
+[data-testid="stSidebar"] [data-testid="stButton"] button{justify-content:flex-start;text-align:left;min-height:32px;padding:5px 12px}
+[data-testid="stSidebar"] [data-testid="stButton"] button p{text-align:left;font-size:.88rem}
 [data-testid="stMetric"]{background:#fff;border:1px solid #dce5ee;border-radius:15px;padding:13px 17px;box-shadow:0 2px 4px #1330490b}
 [data-testid="stMetricValue"]{font-size:1.65rem;color:#17364b;font-weight:700}
 [data-testid="stMetricLabel"]{color:#52657a}
@@ -32,18 +38,18 @@ h2{margin-top:10px}
 [data-testid="stRadio"] [role="radiogroup"]{flex-wrap:wrap;gap:5px 13px}
 [data-testid="stRadio"] label{padding:4px 2px}
 h1,h2,h3{letter-spacing:-.025em;color:#102d43}
-.ist-hero{background:linear-gradient(115deg,#142e45 0%,#124a58 100%);border:1px solid #294b60;border-radius:18px;padding:24px 26px;margin-bottom:10px;color:#ecf5fa}
-.ist-hero h1{margin:0 0 4px;color:#fff;font-size:2.05rem;line-height:1.15}
+.ist-hero{background:#123448;border:1px solid #24485b;border-radius:12px;padding:20px 24px;margin-bottom:0;color:#ecf5fa}
+.ist-hero h1{margin:0 0 4px;color:#fff;font-size:1.85rem;line-height:1.15}
 .ist-hero p{margin:0;color:#c4d6e3;font-size:.94rem}
-.ist-eyebrow{font-size:.76rem;font-weight:600;color:#75dbcb;letter-spacing:.08em;margin-bottom:8px}
+.ist-eyebrow{font-size:.70rem;font-weight:650;color:#a1ddd4;letter-spacing:.09em;margin-bottom:7px}
 .ist-risk{font-size:.79rem;padding:5px 9px;border-radius:20px;display:inline-block;font-weight:650;border:1px solid;white-space:nowrap}
 .ist-signal{color:#0a7c6c;font-weight:650;font-size:.9rem}
 .ist-score{font-size:1.65rem;font-weight:750;color:#142e45;line-height:1.1}
 .ist-muted{font-size:.8rem;color:#5b6b7b}
 .ist-card-name{font-size:1rem;font-weight:700;color:#17364b}
-@media(max-width:700px){.block-container{padding-top:1rem}.ist-hero{padding:17px}.ist-hero h1{font-size:1.55rem}[data-testid="stMetricValue"]{font-size:1.35rem}}
+@media(max-width:700px){[data-testid="stMainBlockContainer"]{padding-left:1rem;padding-right:1rem}.block-container{padding-top:1rem}.ist-hero{padding:17px}.ist-hero h1{font-size:1.55rem}[data-testid="stMetricValue"]{font-size:1.35rem}}
 </style>""",unsafe_allow_html=True)
-st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">MARKEDSANALYSE · v4.2</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · kandidater, portefølje og risiko</p></div>""",unsafe_allow_html=True)
+st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">INVESTMENT RESEARCH · v4.3</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · signaler, risiko og portefølje</p></div>""",unsafe_allow_html=True)
 MACROS={"OSEBX.OL":"Oslo Børs (OSEBX)","DX-Y.NYB":"USD-indeks","USDNOK=X":"USD/NOK","^VIX":"VIX","^TNX":"USA 10-årsrente (indeks)","BZ=F":"Brent-olje"}
 MARKETS=["Oslo Børs","USA","Europa","Asia","Råvarer","ETF"]
 RISK_COLORS=[("#e3f4ef","#0a6d5d"),("#fff5d9","#926000"),("#ffe8d7","#a94614"),("#fbe1e7","#a52544")]
@@ -59,6 +65,19 @@ def choose_instrument(symbol):
     st.session_state.detail_symbol=symbol
 def open_builder():
     st.session_state.page="Porteføljebygger"
+def open_page(page):
+    st.session_state.page=page
+def open_radar(page,symbol):
+    st.session_state.page=page
+    if symbol not in ASSETS: return
+    market=ASSETS[symbol][1]
+    if page=="Nyheter":
+        st.session_state.news_market=market
+        st.session_state[f"news_symbols_{market}"]=[symbol]
+    if page=="Værradar" and exposures(symbol):
+        st.session_state.weather_market=market
+        st.session_state[f"weather_kind_{market}"]="Alle"
+        st.session_state[f"weather_symbol_{market}_Alle"]=symbol
 def oslo_only():
     st.session_state.market_groups=["Oslo Børs"]
     st.session_state.scan_requested=True
@@ -157,31 +176,48 @@ def demo_prices(symbols):
     volume=pd.DataFrame({sym:rng.integers(10000,200000,len(idx)) for sym in symbols},index=idx)
     return prices,volume,prices.copy()
 
-PAGES=["Markedsoversikt","Oslo Børs","Porteføljebygger","Min portefølje","Instrument","Risiko","Selskaper","Datadrivere","Vær og lag","Portefølje","Modellkontroll","Papirlogg"]
+PAGES=["Markedsoversikt","Oslo Børs","Porteføljebygger","Min portefølje","Nyheter","Værradar","Instrument","Risiko","Selskaper","Datadrivere","Vær og lag","Portefølje","Modellkontroll","Papirlogg"]
+PAGE_NAMES={"Portefølje":"Historisk simulering","Nyheter":"Nyheter og hendelser","Vær og lag":"Historisk vær- og laganalyse"}
+STANDALONE={"Min portefølje","Nyheter","Værradar"}
+if st.session_state.get("page") not in PAGES: st.session_state.page="Markedsoversikt"
+tab=st.session_state.page
 with st.sidebar:
-    st.subheader("Arbeidsflate")
-    tab=st.selectbox("Navigasjon",PAGES,key="page",format_func=lambda x:"Historisk simulering" if x=="Portefølje" else x,label_visibility="collapsed")
+    st.markdown("#### Arbeidsflate")
+    for page in PAGES[:6]:
+        st.button(PAGE_NAMES.get(page,page),key=f"nav_{page}",type="primary" if tab==page else "tertiary",on_click=open_page,args=(page,),width="stretch")
+    with st.expander("Avansert analyse",expanded=tab in PAGES[6:]):
+        for page in PAGES[6:]:
+            st.button(PAGE_NAMES.get(page,page),key=f"nav_{page}",type="primary" if tab==page else "tertiary",on_click=open_page,args=(page,),width="stretch")
     st.divider()
-    st.subheader("Markedsskanner")
+    st.markdown("#### Markedsskanner")
     groups=st.multiselect("Markeder",MARKETS,default=["Oslo Børs"],key="market_groups")
     period=st.selectbox("Kurshistorikk",["2y","5y","10y"],index=1)
     custom=st.text_input("Ekstra symboler (maks 10)",placeholder="F.eks. OR.PA, MAERSK-B.CO")
     extra=list(dict.fromkeys(x.strip().upper() for x in custom.split(",") if x.strip() and len(x.strip())<=20 and all(c.isalnum() or c in ".-^=" for c in x.strip())))[:10]
     symbols=list(dict.fromkeys([sym for sym,a in ASSETS.items() if a[1] in groups]+extra))
     st.caption(f"{len(symbols)} instrumenter i valgt univers")
-    side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh")
-    demo=st.button("Prøv med syntetiske testdata",width="stretch")
+    side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
+    demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("Dagskurser · Yahoo Finance via yfinance · Open-Meteo · SSB. Ingen handel.")
+    st.caption("Dagskurser · GDELT · Open-Meteo · SSB. Personlig forskning, ingen handel.")
+    if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
     render_portfolio_page()
     st.stop()
+if tab=="Nyheter":
+    render_news_page(st.session_state.get("market_snapshot"))
+    st.stop()
+if tab=="Værradar":
+    render_weather_page(st.session_state.get("market_snapshot"))
+    st.stop()
 
-main1,main2,main3=st.columns([1.2,1.0,1.3])
-refresh=main1.button("Skann valgte markeder",type="primary",width="stretch",key="main_refresh") or side_refresh or st.session_state.pop("scan_requested",False)
-main2.button("Kun Oslo Børs",width="stretch",on_click=oslo_only)
-main3.button("Bygg portefølje",width="stretch",on_click=open_builder)
+refresh=side_refresh or st.session_state.pop("scan_requested",False)
+if tab in ("Markedsoversikt","Oslo Børs") or st.session_state.get("market_snapshot") is None:
+    main1,main2,main3=st.columns([1.2,1.0,1.3])
+    refresh=main1.button("Skann valgte markeder",type="primary",width="stretch",key="main_refresh") or refresh
+    main2.button("Kun Oslo Børs",width="stretch",on_click=oslo_only)
+    main3.button("Bygg portefølje",width="stretch",on_click=open_builder)
 if "market_snapshot" not in st.session_state or (st.session_state.market_snapshot is not None and "risk" not in st.session_state.market_snapshot): st.session_state.market_snapshot=None
 if refresh or demo:
     if not symbols: st.error("Velg minst ett marked eller ticker.")
@@ -207,11 +243,19 @@ if refresh or demo:
             st.error(f"Oppdatering mislyktes: {e}. Eventuell tidligere analyse er beholdt.")
 snap=st.session_state.market_snapshot
 if snap is None:
-    st.subheader("Velg marked og start analysen")
+    st.subheader("Markedsoversikt")
     a,b,c=st.columns(3)
-    a.metric("Instrumenter",len(ASSETS)); b.metric("Oslo-noterte aksjer",sum(x[1]=="Oslo Børs" for x in ASSETS.values())); c.metric("Analysemodus","Papirhandel")
-    st.write("Start med **Kun Oslo Børs** eller **Skann valgte markeder**. Deretter vises kandidater, forklarende signaler og risikoprofil.")
-    st.info("Forskningsverktøy. Ingen ordre sendes. Syntetiske testdata er tilgjengelige i sidepanelet.")
+    a.metric("Instrumenter i universet",len(ASSETS)); b.metric("Oslo-noterte aksjer",sum(x[1]=="Oslo Børs" for x in ASSETS.values())); c.metric("Valgt univers",len(symbols))
+    st.write("Skann valgte markeder for kandidater, risikoprofil og vektet porteføljeforslag.")
+    st.subheader("Arbeidsområder")
+    cols=st.columns(3)
+    for col,title,desc,page in zip(cols,["Min portefølje","Nyheter og hendelser","Værradar"],["Registrer handler og følg egne porteføljer.","Analyser kurssensitive overskrifter og hendelser.","Utforsk værfølsomme instrumenter og sesongavvik."],["Min portefølje","Nyheter","Værradar"]):
+        with col:
+            with st.container(border=True):
+                st.markdown("#### "+title)
+                st.write(desc)
+                st.button("Åpne "+title.lower(),key="home_"+page,on_click=open_page,args=(page,),width="stretch")
+    st.caption("Personlig forskningsverktøy. Ingen ordre sendes; testdata kan aktiveres i sidepanelet.")
     st.stop()
 p=snap["prices"]; rank=snap["ranked"]; risk=snap["risk"]; is_demo=snap["demo"]
 if is_demo: st.error("DEMO: Alle priser, volum og resultater er syntetiske.")
@@ -303,6 +347,9 @@ if tab in ("Markedsoversikt","Oslo Børs"):
         counts=universe.groupby(["Risiko","Signal"],observed=True).size().rename("Antall").reset_index()
         chart=alt.Chart(counts).mark_bar(cornerRadiusTopLeft=3,cornerRadiusTopRight=3).encode(x=alt.X("Risiko:N",sort=LABELS,title=None),y=alt.Y("Antall:Q",title="Instrumenter"),color=alt.Color("Signal:N",scale=alt.Scale(domain=["Kjøpskandidat","Avvent","Salgskandidat / unngå"],range=["#159b87","#d5a647","#c25770"])),tooltip=["Risiko","Signal","Antall"]).properties(height=240)
         st.altair_chart(chart,width="stretch")
+    rr1,rr2=st.columns(2)
+    rr1.button("Nyheter og hendelser",on_click=open_page,args=("Nyheter",),key="overview_news",width="stretch")
+    rr2.button("Værradar",on_click=open_page,args=("Værradar",),key="overview_weather",width="stretch")
     st.subheader("Markedsbilde")
     macro=[]
     for key,name in MACROS.items():
@@ -369,12 +416,15 @@ elif tab=="Instrument":
             else: st.info("Ingen EPS-revisjoner tilgjengelig fra datakilden.")
             for err in errors: st.caption(err)
             st.caption("Antall opp-/nedrevisjoner, ikke størrelsen på estimatendringen. Dekning varierer, særlig i Oslo. Dette er kontekst, ikke et trenet signal.")
-    if not is_demo and st.button("Hent siste nyheter"):
-        try:
-            news=news_for(symbol)
-            if news.empty: st.info("Ingen nyheter tilgjengelig.")
-            else: st.dataframe(news,hide_index=True,width="stretch",column_config={"Lenke":st.column_config.LinkColumn("Kildeartikkel")})
-        except Exception as e: st.warning(f"Nyhetsdata utilgjengelig: {e}")
+    if not is_demo and symbol in ASSETS:
+        st.subheader("Hendelser og eksterne drivere")
+        aa,bb=st.columns(2)
+        aa.button("Åpne nyhetsanalyse",on_click=open_radar,args=("Nyheter",symbol),width="stretch")
+        if exposures(symbol):
+            bb.button("Åpne væreksponering",on_click=open_radar,args=("Værradar",symbol),width="stretch")
+            st.caption(f"Kartlagt væreksponering: {', '.join(dict.fromkeys(x.area for x in exposures(symbol)))}.")
+        else: bb.caption("Ingen spesifikk væreksponering kartlagt.")
+        st.caption("Nyhets- og værindikatorer påvirker ikke eksisterende signal eller porteføljevekter.")
     st.caption("Råvarefutures er prisindikatorer, ikke direkte handelbare aksjer. Nyheter og regnskap kan forklare en kandidat, men gir ingen garanti for avkastning.")
 elif tab=="Risiko":
     st.subheader("Risikobildet")
@@ -439,7 +489,8 @@ elif tab=="Datadrivere":
         ("RSI og kursbrudd","Separat bekreftelse","RSI 14d og brudd over tidligere 55d sluttkurs"),
         ("Regnskap","Ved forespørsel","Inntjening, marginer, gjeld og verdsettelse"),
         ("Resultatkalender og EPS-revisjoner","Ved forespørsel","Mulig rapportdato og antall opp-/nedrevisjoner; dekning varierer"),
-        ("Vær og råvare-lag","Ved forespørsel","Geografiske væravvik og historisk korrelasjon"),
+        ("Nyheter og hendelser","Ved forespørsel","GDELT/Yahoo, regelbasert tittelklassifisering og kildekontroll"),
+        ("Vær og råvare-lag","Ved forespørsel","Geografiske væravvik, marine prognoser og historisk korrelasjon"),
         ("Laksepris og eksportvolum","SSB, ved forespørsel","Næringsdata for Oslo-notert sjømat"),
     ],columns=["Data","Status","Tolkning"]))
     st.subheader("Sjømatradar · SSB")
@@ -647,6 +698,18 @@ elif tab=="Porteføljebygger":
                     st.write("**Horisontgrunnlag:** "+r.Begrunnelse)
                     st.write("**Risikomomenter:** "+r.Risikoindikatorer)
                     risk_panel(r.Ticker,r["Beløp NOK"])
+                    if not is_demo and r.Ticker in ASSETS:
+                        if exposures(r.Ticker):
+                            st.write("**Væreksponering:** "+exposures(r.Ticker)[0].level+" · "+", ".join(dict.fromkeys(x.area for x in exposures(r.Ticker))))
+                        else: st.caption("Ingen spesifikk væreksponering kartlagt.")
+                        rad=st.session_state.get("news_radar")
+                        if rad and r.Ticker in rad[1]:
+                            ss=rad[1][r.Ticker]["summary"]
+                            if ss["score"] is not None:
+                                st.caption(f"Separat nyhetsindikator {ss['score']:+.0f}/100 · {ss['classified']} klassifiserte treff · hentet {rad[2]}. Ikke brukt i vekting.")
+                        nx,wx=st.columns(2)
+                        nx.button("Nyhetsanalyse",key="builder_news_"+r.Ticker,on_click=open_radar,args=("Nyheter",r.Ticker),width="stretch")
+                        if exposures(r.Ticker): wx.button("Værfølsomhet",key="builder_weather_"+r.Ticker,on_click=open_radar,args=("Værradar",r.Ticker),width="stretch")
                     st.button("Åpne full instrumentanalyse",key="builder_detail_"+r.Ticker,on_click=choose_instrument,args=(r.Ticker,))
             export=trades.copy()
             export["Syntetiske data"]=is_demo

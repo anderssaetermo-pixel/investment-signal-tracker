@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 import yfinance as yf
 
+from weather_engine import exposures
 from tracker import ASSETS
 from portfolio_builder import HORIZONS
 from portfolio_journal import (new_portfolio, add_event, balance, capture, quote_symbols,
@@ -226,7 +227,8 @@ def render_portfolio_page():
                          "Verdi NOK":float(m["value"]) if m else None,
                          "Urealisert NOK":float(m["gain"]) if m else None,
                          "Tidshorisont (siste kjøp)":h["horizon"] or "Ikke satt",
-                         "Kursdato":m["quote_date"] if m else "–"})
+                         "Kursdato":m["quote_date"] if m else "–",
+                         "Væreksponering":exposures(ticker)[0].level if exposures(ticker) else "Ikke kartlagt"})
         st.dataframe(pd.DataFrame(rows),hide_index=True,width="stretch",
                      column_config={"Vekt (%)":st.column_config.NumberColumn(format="%.1f"),
                                     "Verdi NOK":st.column_config.NumberColumn(format="%.2f"),

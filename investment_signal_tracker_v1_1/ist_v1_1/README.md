@@ -1,4 +1,4 @@
-# Investment Signal Tracker 4.2
+# Investment Signal Tracker 4.3
 
 Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt OpenAI-API. Kursene oppdateres på forespørsel og caches i én time.
 
@@ -9,12 +9,14 @@ Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt Ope
 - **Risiko**: utfordre rangeringen mot historisk markedsrisiko, se 21-dagers empirisk 10-persentil og hypotetisk kroneutfall. Velg 2 000 eller annet beløp. Ingen tapsgrense.
 - **Selskaper**: finansielle øyeblikksbilder og separat kombinert forskningsscore. Nøkkeltall ikke point-in-time.
 - **Datadrivere**: SSBs offisielle ukentlige kilopris og eksportvolum for fersk oppdrettslaks (tabell 03024, siste 104 uker); forslag til videre datakilder med kildelenker.
-- **Vær og lag**: Open-Meteo og utforskende korrelasjonsanalyse mellom vær, råvare og aksjer.
+- **Nyheter og hendelser**: GDELT og Yahoo Finance, regelbasert klassifisering, kildehelse, tidsstempel, nyhetsscore, lenke til original og CSV. Ingen markedsskann kreves.
+- **Værradar**: kartlagt væreksponering per instrument, prognose og sesongreferanse for representative regioner. Ingen markedsskann kreves.
+- **Vær og lag** (avansert): Open-Meteo og utforskende korrelasjonsanalyse mellom vær, råvare og aksjer.
 - **Porteføljebygger**: foreslåtte kjøp fra siste skann, justerbar investeringskapital, risikogrense, risikofradrag, sektorgrense, kontantreserve, antall posisjoner, minimumssannsynlighet og tidshorisonter. NOK-estimater, hele enheter, kjøpskostnad, forklaring og CSV per handel.
 - **Historisk simulering**: månedlig rebalansering, 10 000 kr startverdi, juster kurtasje og spread/valutakostnad. Brøkdeler av aksjer antas mulig. Futures ekskludert.
 - **Modellkontroll**: logistisk regresjon med walk-forward og historisk basisrate; sannsynlighet skjules når Brier-score ikke slår basisraten. **Papirlogg**: eksporter og importer tidsstemplet CSV.
 
-## Porteføljebygger – v4.2
+## Porteføljebygger
 1. Velg Oslo Børs eller ønskede markeder og helst 5–10 års historikk. Skann markedet.
 2. Trykk **Bygg portefølje**. Sett ønsket kapital i NOK, maks antall posisjoner og øvrige filtre.
 3. Trykk **Beregn oppside og bygg portefølje**. For hver tekniske kjøpskandidat testes logistisk regresjon med walk-forward separat i 5, 21 og 63 handelsdager. Kursene konverteres til NOK; bare modeller som slår historisk basisrate på Brier-score, har minst 100 testobservasjoner og når valgt minimumssannsynlighet, brukes. Ingen ekstern AI-tjeneste.
@@ -55,6 +57,12 @@ Menyen er utilgjengelig for porteføljedata til både Google og Neon er konfigur
 - Bruk den eksakte e-postadressen din som allowed_emails (en TOML-liste). Bare de godkjente Google-kontoene kan se og lagre sine egne data.
 - Lagre endringene. Gå tilbake til appen, velg Min portefølje og test Google-innlogging, opprett portefølje og oppdatering. Aktuelt Google-oppsett og databasen kan ikke testes ende-til-ende uten dine private konfigurasjonsverdier.
 
+## Nyheter og værradar – v4.3
+- Hent nyheter for opptil tre instrumenter per forespørsel. GDELT DOC og eksisterende uoffisiell Yahoo Finance er kildene; score beregnes bare av tidsstemplet, relevant og entydig klassifisert tittel. GDELTs sett-tid er ikke en verifisert publiseringsdato. Score fra −100 til +100 er en deskriptiv heuristikk (3 dagers halveringstid), ikke en modell for avkastning eller gevinstsannsynlighet. Dubletter fjernes etter tittel/URL, ikke etter underliggende hendelse.
+- Værradaren viser sju komplette kommende UTC-døgn og et gjennomsnitt av tilsvarende kalenderperioder i de fem foregående årene (minst tre komplette referanseperioder). For hav benyttes seks kommende UTC-døgn, uten historisk marin sesongreferanse. Råvare- og selskapseksponeringer er representative geografiske proxyer, ikke faktiske produksjonssteder, kontrakter eller lokalitetsmålinger.
+- Omfatter korn, kaffe, kakao, sukker, naturgass, olje/offshore, shipping, sjømat og kraftintensiv industri. Årsakssammenhenger og retning på kursen er ikke validerte. Nyheter/vær vises separat i portefølje- og instrumentanalyse, og endrer ikke kjøpssignal, beregnet sannsynlighet eller vekter.
+- Ingen ny API-nøkkel, betalt reservekilde, abonnement eller bakgrunnsoppdatering. Henting er eksplisitt, med cache (nyheter 1 time, værprognose 3 timer, historisk vær 24 timer), moderate forespørsler og synlig kildehelse. Open-Meteo gratis API er for ikke-kommersiell bruk innen leverandørens grenser. Lenker til NewsWeb, EDGAR og NVE er manuelle kilder, ikke automatiske integrasjoner.
+
 ## Signal og risiko
 Hovedrangeringen er uendret: 65 % risikojustert 126-dagers momentum, 35 % trendstemmer. Supplerende RSI, relativ styrke, kursbrudd og volum vises separat; de er ikke validerte modellvekter. Lokal referanseindeks kan mangle, er ikke nødvendigvis totalavkastningsmessig identisk med aksjedata og brukes ikke for futures/ETF-er. Relative styrker måles over 63 felles observasjonsperioder, samme lokale valuta.
 
@@ -69,12 +77,14 @@ Fire klasser: relativt lav, moderat, høy, svært høy. NOK-konvertering når ti
 - Yahoo Finance via uoffisiell yfinance: https://ranaroussi.github.io/yfinance/
 - Euronext Oslo: https://live.euronext.com/en/markets/oslo/equities/list
 - SSB, tabell 03024: https://www.ssb.no/en/statbank1/table/03024
-- Open-Meteo: https://open-meteo.com/en/docs
+- Open-Meteo: https://open-meteo.com/en/docs, https://open-meteo.com/en/docs/historical-weather-api, https://open-meteo.com/en/docs/marine-weather-api, https://open-meteo.com/en/pricing
+- GDELT: https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/
+- Offisielle manuelle kilder: https://newsweb.oslobors.no/, https://www.sec.gov/edgar/search/, https://www.nve.no/energi/analyser-og-statistikk/magasinstatistikk/
 - Finanstilsynets offentlige shortsalgregister (delvis dekning, publisert terskel 0,5 %): https://ssr.finanstilsynet.no/
 - Gratisnivåer og lisensvilkår kan endres; personlig forskning, ikke kommersiell redistribusjon.
 
 ## Viktige begrensninger
-Kurert utvalg, ikke alle aksjer. Ingen dokumentert meravkastning. Historiske tester har seleksjons- og overlevelsesbias, manglende skatt, reell likviditet, minstekurtasjeavvik og eventuelle praktiske handelshindre. Fundamental-/vær-/sektordata er ikke del av historisk signalmodell. SSB-referanseuke er ikke publiseringsdato. Futures er indikatorer uten kontraktrullering, og produktspesifikk giring/risiko er ikke modellert. Ingen bakgrunnsscheduler og ingen vedvarende lagring av papirlogg på server.
+Kurert utvalg, ikke alle aksjer. Ingen dokumentert meravkastning. Historiske tester har seleksjons- og overlevelsesbias, manglende skatt, reell likviditet, minstekurtasjeavvik og eventuelle praktiske handelshindre. Fundamental-/vær-/sektordata er ikke del av historisk signalmodell. SSB-referanseuke er ikke publiseringsdato. Futures er indikatorer uten kontraktrullering, og produktspesifikk giring/risiko er ikke modellert. Ingen bakgrunnsscheduler. Den gamle papirloggen er ikke persistent på server; Min portefølje lagres privat i Neon når Google og database er konfigurert.
 
 ## Kjør og test
 
@@ -87,4 +97,7 @@ python -m unittest discover -s tests -p test_risk_engine.py
 python -m unittest discover -s tests -p test_portfolio_builder.py
 python -m unittest discover -s tests -p test_portfolio_journal.py
 python -m unittest discover -s tests -p test_portfolio_store.py
+python -m unittest discover -s tests -p test_radars.py
+# Eller alle tester:
+python -m unittest discover -s tests -q
 ```
