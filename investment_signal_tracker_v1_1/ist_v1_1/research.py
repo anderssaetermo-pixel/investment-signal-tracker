@@ -10,7 +10,7 @@ from tracker import ASSETS, screen, stats, features
 from risk_engine import enrich
 from portfolio_builder import build_proposal, evaluate_candidates, order_cost
 
-VERSION = "4.11"
+VERSION = "4.12"
 BUILDER = "Porteføljebygger"
 HOLD = "Kjøp og hold"
 EQUAL = "Lik vekt"

@@ -1,4 +1,4 @@
-# Investment Signal Tracker 4.11
+# Investment Signal Tracker 4.12
 
 Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt OpenAI-API. Kursene oppdateres på forespørsel og caches i én time.
 
