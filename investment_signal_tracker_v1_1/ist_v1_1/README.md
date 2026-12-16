@@ -1,6 +1,17 @@
-# Investment Signal Tracker 4.3
+# Investment Signal Tracker 4.4
 
 Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt OpenAI-API. Kursene oppdateres på forespørsel og caches i én time.
+
+## 4.4 – historisk test og modellkontroll
+
+Skann Oslo Børs med 5 eller 10 års historikk, sett filtre i Porteføljebygger og velg Avansert analyse → Historisk simulering. Velg samme verdipapirer i begge kjøringer for sammenlignbarhet. Valg av historisk utvalg styrer testfamilien. Det kan derfor endre hvilke modeller som godtas. Ingen test krever tilgang til private porteføljer. Den gamle tekniske simulatoren finnes separat.
+
+- Historiske forslag bruker screen, enrich, evaluate_candidates og build_proposal på prefikset frem til beslutningsdagen. Testvinduet telles bakover fra siste kurs. Hele målbeholdningen erstattes hver 21. eller 63. økt. Prognosehorisonten er ikke en salgsfrist. Salg før kjøp neste økt, ingen lån, små ulønnsomme salg hoppes over. Kurshopp kan gi avvik fra mål. Kurtasje er maks(minimum, sats × beløp) pluss spread. Bruk egen prisprofil.
+- Referansene følger egne utvalgsregler med samme priser og handelsgebyrer. Teknisk rangering velger inntil k positive scorer. Kontanter gir 0 %. OSEBX er en brutto kontekstserie med fremføring på manglende indeksdager, ikke en verifisert investerbar totalavkastning.
+- Brier-gevinst = referansefeil minus modellfeil. Sirkulær blokkbootstrap, 2 000 trekk, lengde maks(21, 2h), 95 % punktvis intervall. Minst 12 hele blokker, positiv gevinst i begge halvperioder og ved hvert h-te testpunkt. Ensidig normaltilnærming med bootstrap-standardfeil og Bonferroni 0,05/(3 × antall instrumenter). Filteret er utforskende og dekker ikke gjentatte skann eller tidligere modellvalg. 63 dager krever normalt 10-årsvalget. 2 år er utilstrekkelig. Tom portefølje er mulig.
+- Lagre kjøringslogg, kurver, handler og kursgrunnlag lokalt. Loggen omfatter versjon, data- og kodehash, parametere, beslutninger og modellforsøk. CSV-ene representerer leverandørens nåværende historikk. Kurser er splittjustert, utbetalinger er tilnærmet med endringer i justeringsfaktor. Ingen korreksjon for avnoteringer, senere datavask eller faktisk historisk univers. Ikke publiser rådata.
+- Korrelasjonsvisningen bruker inntil 252 felles observasjoner i NOK og Ledoit–Wolf-kovarians. Bidragene er diagnostikk. Eksisterende vekter endres ikke av disse.
+- Rapportér resultatene som utforskende. Ingen uavhengig sluttest, prospektiv validering eller dokumentert meravkastning foreligger.
 
 ## Bruk
 - Trykk **Kun Oslo Børs** for å skanne 48 kuraterte Oslo-noterte selskaper, eller **Skann valgte markeder** for opptil 146 forhåndsdefinerte instrumenter og egne tickere.

@@ -1,0 +1,82 @@
+"""Streamlit views for local paper research."""
+import json
+import streamlit as st
+import pandas as pd
+from research import replay, BUILDER, portfolio_risk, snapshot_archive
+
+
+def show_risk(prices,trades):
+    if len(trades)<2:
+        return
+    risk=portfolio_risk(prices,dict(zip(trades.Ticker,trades.Vekt)))
+    if risk is None:
+        st.caption("For få felles observasjoner for korrelasjonsanalyse.")
+        return
+    vol,corr,parts=risk
+    with st.expander(f"Korrelasjon og risikobidrag · estimert årlig volatilitet {vol:.1%}"):
+        st.caption("Inntil 252 felles NOK-avkastninger. Utvalgskorrelasjon og Ledoit–Wolf-kovarians. Kontanter har null modellert risiko.")
+        st.dataframe(corr.round(2))
+        st.dataframe((parts/vol*100).rename("Andel av risiko (%)").round(1))
+
+
+def show_replay(snap,rank):
+    st.subheader("Historisk test av porteføljebyggeren")
+    st.write("Velg Oslo-aksjer med sammenhengende historikk. Hvert forslag beregnes med data til og med beslutningsdagen. Handler skjer ved neste sluttkurs.")
+    opts=sorted(rank.loc[rank.Marked.eq("Oslo Børs"),"Ticker"])
+    if not opts:
+        st.info("Skann Oslo Børs med 5–10 års historikk først.")
+        return
+    selected=st.multiselect("Oslo-aksjer",opts,default=[s for s in ["DNB.OL","EQNR.OL","MOWI.OL","KOG.OL"] if s in opts],max_selections=8)
+    settings=st.session_state.get("research_settings",{})
+    cfg=dict(max_positions=5,cash_pct=10,max_risk=2,commission=29.,commission_bps=0.,
+             spread_bps=15.,sectors_limit=2,risk_weight=.2,min_probability=.5,
+             max_position_pct=30,weight_exponent=2)
+    cfg.update(settings)
+    with st.expander("Innstillinger fra porteføljebyggeren" if settings else "Standardinnstillinger"):
+        st.json(cfg)
+        st.caption("Velg innstillinger i porteføljebyggeren først for å bruke andre filtre. Historisk univers velges her.")
+    a,b,c=st.columns(3)
+    capital=a.number_input("Startkapital (NOK)",100,10000000,st.session_state.get("research_capital",25000))
+    step=b.selectbox("Handelsdager mellom forslag",[21,63])
+    periods=c.selectbox("Antall perioder",[3,6,12,24],index=1)
+    a,b,c=st.columns(3)
+    cfg["commission"]=a.number_input("Minstekurtasje (kr)",0.,10000.,float(cfg["commission"]))
+    cfg["commission_bps"]=b.number_input("Kurtasje (bps)",0.,1000.,float(cfg["commission_bps"]))
+    cfg["spread_bps"]=c.number_input("Spread per handel (bps)",0.,1000.,float(cfg["spread_bps"]))
+    st.caption("Med 63 dagers prognose krever filteret minst 12 blokker à 126 testdager. Velg 10 års data for å kunne oppfylle kravet.")
+    if snap.get('demo'):
+        st.warning("Syntetisk test. Resultatene sier ingenting om markedet.")
+    if set(selected)&set(snap.get("unadjusted",[])):
+        st.error("Justerte kurser mangler. Fjern instrumenter uten justert serie.")
+        return
+    st.caption("Kurtasje er høyeste av minstebeløp og prosentsats. 15 bps = 0,15 %. Samme kostnader gjelder alle handlede strategier. Kjøp og hold har kun inngangskostnad.")
+    key=json.dumps([snap['time'],selected,capital,step,periods,cfg,snap['demo']],sort_keys=True)
+    if st.button("Kjør historisk test",type="primary"):
+        st.session_state.pop("replay_result",None)
+        bar=st.progress(0,text="Beregner historiske forslag …")
+        try:
+            result=replay(snap["prices"],snap["quotes"],selected,capital,cfg,periods,step,bar.progress,snap.get("volumes"))
+            result[-1].update(synthetic=bool(snap["demo"]),retrieved=snap["time"])
+            st.session_state.replay_result=(key,result)
+        except (KeyError,ValueError) as exc:
+            st.error(f"Kan ikke kjøre testen. {exc}")
+        finally:
+            bar.empty()
+    saved=st.session_state.get("replay_result")
+    if not saved or saved[0]!=key:
+        return
+    curve,summary,log,manifest=saved[1]
+    if not (log.Strategi.eq(BUILDER)&log.Antall.ne(0)).any():
+        st.warning("Byggeren gjennomførte ingen handler. Kontantresultatet dokumenterer ingen prognoseevne.")
+    st.line_chart(curve)
+    st.dataframe(summary.set_index("Strategi").style.format({k:"{:.1%}" for k in ["Totalavkastning","Årlig avkastning","Årlig volatilitet","Maksimalt verdifall"]}).format({"Sluttverdi":"{:,.0f}","Kostnader":"{:,.0f}","Sharpe (0 % rente)":"{:.2f}"},na_rep="–"))
+    st.caption("Hele enheter. Salg før kjøp. Utbytte tilnærmes fra justeringsfaktorer. Ingen skatt, sluttsalg eller kontantrente. Referansene bruker samme reserve, men egne utvalgsregler. OSEBX vises brutto når tilgjengelig. Dagens aksjeutvalg gir seleksjons- og overlevelsesskjevhet.")
+    with st.expander("Beslutninger og modellforsøk"):
+        st.json(manifest["decisions"],expanded=False)
+        st.dataframe(pd.DataFrame(manifest["models"]))
+        st.dataframe(log)
+    st.download_button("Lagre kursgrunnlag lokalt",snapshot_archive(snap,selected),"kursgrunnlag.zip")
+    a,b,c=st.columns(3)
+    a.download_button("Kjøringslogg",json.dumps(manifest,ensure_ascii=False,indent=2,default=str),"revision.json")
+    b.download_button("Verdier",curve.to_csv(),"kurver.csv")
+    c.download_button("Handler",log.to_csv(index=False),"handler.csv")

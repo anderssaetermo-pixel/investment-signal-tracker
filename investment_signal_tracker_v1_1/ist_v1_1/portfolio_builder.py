@@ -11,6 +11,7 @@ from decimal import Decimal, ROUND_CEILING, ROUND_DOWN
 import numpy as np
 import pandas as pd
 
+from validation import passes
 from risk_engine import fx_factor
 from tracker import ASSETS, clean, probability
 
@@ -21,7 +22,7 @@ COLUMNS = ["Ticker", "Navn", "Marked", "Sektor", "Handling", "Tidshorisont", "Be
            "Kostnad NOK", "Total NOK", "Målbudsjett NOK", "Målvekt", "Vekt", "Stress horisont", "Stress NOK", "Kursdato",
            "Risikoindikatorer"]
 
-def evaluate_candidates(rank, risk, prices, progress=None):
+def evaluate_candidates(rank, risk, prices, progress=None, audit=None):
     """Assess each eligible ticker/horizon using the existing walk-forward model in NOK."""
     candidates = rank.loc[rank.Signal.eq("Kjøpskandidat"),"Ticker"].unique().tolist()
     estimates, reasons = {}, {}
@@ -44,13 +45,26 @@ def evaluate_candidates(rank, risk, prices, progress=None):
                     for tag,h in HORIZON_DAYS.items():
                         try:
                             model=probability(nok,h)
+                            family=len(rank)*len(HORIZONS)
+                            approved=passes(model,family)
+                            if audit is not None:
+                                audit.append(dict(Ticker=s, Dager=h, N=model["n"], BSS=model["skill"],
+                                                  Nedre=model["interval"][0], Øvre=model["interval"][1],
+                                                  Blokker=model["blocks"], Godkjent=approved, Tester=family))
                             if not model["better"]:
                                 issues.append(f"{h}d: slo ikke basisrate"); continue
+                            if not approved:
+                                reason = ("for få tidsblokker" if model["blocks"]<12 else
+                                          "ustabil mellom perioder" if not model["stable"] else
+                                          "usikker effekt etter korreksjon")
+                                issues.append(f"{h}d: {reason}"); continue
                             # Matching horizon, as a historical scenario, not a forecast.
                             q=float(nok.pct_change(h,fill_method=None).dropna().tail(252).quantile(.10))
                             estimates[s][tag]={"prob":model["prob"],"brier":model["brier"],
                                                "baseline":model["baseline"],"n":model["n"],"stress":q}
                         except (ValueError,KeyError) as e:
+                            if audit is not None:
+                                audit.append(dict(Ticker=s,Dager=h,Godkjent=False,Årsak=str(e)))
                             issues.append(f"{h}d: {e}")
                     if issues: reasons[s]="; ".join(issues)
         if progress is not None: progress((i+1)/max(1,len(candidates)))
@@ -69,6 +83,12 @@ def best_horizon(models, horizons, grade, risk_weight, min_probability):
 
 def _money(x, rounding=ROUND_DOWN):
     return Decimal(str(x)).quantize(Decimal("0.01"), rounding=rounding)
+
+def order_cost(value, minimum, commission_bps, spread_bps):
+    amount=Decimal(str(value))
+    commission=max(Decimal(str(minimum)), amount*Decimal(str(commission_bps))/10000)
+    return _money(commission+amount*Decimal(str(spread_bps))/10000,ROUND_CEILING)
+
 
 def _quote(symbol, day, prices, quotes):
     if symbol not in quotes:
@@ -118,18 +138,18 @@ def build_proposal(rank, risk, prices, quotes, capital=10000, max_positions=5,
                    cash_pct=10, max_risk=2, commission=29, spread_bps=15,
                    sectors_limit=2, horizons=None, markets=None, now=None,
                    estimates=None, model_errors=None, risk_weight=.20, min_probability=.50,
-                   max_position_pct=30, weight_exponent=2):
+                   max_position_pct=30, weight_exponent=2, commission_bps=0):
     """Return score-weighted paper buys, estimated cash and excluded candidates.
 
     Position budgets follow max(0.01, risk-adjusted rank)**weight_exponent.
     Each budget is capped as a percentage of total capital, including fees.
     Fewer eligible positions reduce deployable capital proportionately.
     """
-    numbers = [capital, cash_pct, commission, spread_bps, risk_weight, min_probability,
+    numbers = [commission_bps,capital, cash_pct, commission, spread_bps, risk_weight, min_probability,
                max_position_pct, weight_exponent]
     if any(not math.isfinite(float(x)) for x in numbers):
         raise ValueError("Innstillingene må være endelige tall")
-    if capital <= 0 or not 0 <= cash_pct <= 100 or commission < 0 or spread_bps < 0:
+    if commission_bps<0 or capital <= 0 or not 0 <= cash_pct <= 100 or commission < 0 or spread_bps < 0:
         raise ValueError("Ugyldig kapital, reserve eller handelskostnad")
     if int(max_positions) != max_positions or max_positions < 1 or int(sectors_limit) != sectors_limit or sectors_limit < 1:
         raise ValueError("Antall posisjoner må være positive heltall")
@@ -146,6 +166,8 @@ def build_proposal(rank, risk, prices, quotes, capital=10000, max_positions=5,
     ceiling = min(investable,_money(cap*Decimal(str(max_position_pct))/Decimal(100)))
     fixed = _money(commission, ROUND_CEILING)
     rate = Decimal(str(spread_bps)) / Decimal(10000)
+    def charge(value):
+        return order_cost(value,fixed,commission_bps,spread_bps)
     rows, excluded, qualified = [], [], []
     seen = set()
     now = pd.Timestamp(now or pd.Timestamp.now(tz="UTC").date()).normalize()
@@ -185,7 +207,7 @@ def build_proposal(rank, risk, prices, quotes, capital=10000, max_positions=5,
         price=_quote(s,day,prices,quotes)
         if price is None:
             reject(r,"Mangler aktuell rå sluttkurs eller valuta"); continue
-        minimum=price+fixed+_money(price*rate,ROUND_CEILING)
+        minimum=price+charge(price)
         if minimum>ceiling:
             reject(r,"Posisjonsgrensen dekker ikke én enhet med kostnader"); continue
         qualified.append(dict(r=r,s=s,a=a,d=d,grade=grade,day=day,combined=combined,
@@ -226,7 +248,7 @@ def build_proposal(rank, risk, prices, quotes, capital=10000, max_positions=5,
         units=int((budget-fixed)/(price*(1+rate))) if budget>fixed else 0
         while units>0:
             notional=units*price
-            costs=fixed+_money(notional*rate,ROUND_CEILING)
+            costs=charge(notional)
             total=notional+costs
             if total<=budget:
                 break

@@ -33,7 +33,7 @@ def configuration():
     except (KeyError,FileNotFoundError,TypeError):
         return None
 
-@st.cache_resource(show_spinner=False)
+@st.cache_data(ttl=120,show_spinner=False)
 def _database_health():
     """One read-only diagnostic per server process, without caching private data."""
     cfg=configuration()

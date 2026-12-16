@@ -1,4 +1,6 @@
 import datetime as dt
+from research_ui import show_replay, show_risk
+from validation import passes
 import json
 import html
 import altair as alt
@@ -49,7 +51,7 @@ h1,h2,h3{letter-spacing:-.025em;color:#102d43}
 .ist-card-name{font-size:1rem;font-weight:700;color:#17364b}
 @media(max-width:700px){[data-testid="stMainBlockContainer"]{padding-left:1rem;padding-right:1rem}.block-container{padding-top:1rem}.ist-hero{padding:17px}.ist-hero h1{font-size:1.55rem}[data-testid="stMetricValue"]{font-size:1.35rem}}
 </style>""",unsafe_allow_html=True)
-st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">INVESTMENT RESEARCH · v4.3</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · signaler, risiko og portefølje</p></div>""",unsafe_allow_html=True)
+st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">INVESTMENT RESEARCH · v4.4</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · signaler, risiko og portefølje</p></div>""",unsafe_allow_html=True)
 MACROS={"OSEBX.OL":"Oslo Børs (OSEBX)","DX-Y.NYB":"USD-indeks","USDNOK=X":"USD/NOK","^VIX":"VIX","^TNX":"USA 10-årsrente (indeks)","BZ=F":"Brent-olje"}
 MARKETS=["Oslo Børs","USA","Europa","Asia","Råvarer","ETF"]
 RISK_COLORS=[("#e3f4ef","#0a6d5d"),("#fff5d9","#926000"),("#ffe8d7","#a94614"),("#fbe1e7","#a52544")]
@@ -101,6 +103,7 @@ def prices_for(symbols,period):
     quoted=extract("Close"); adj=extract("Adj Close")
     # Fallback to raw close only when an entire adjusted series is missing (not mixed day by day).
     prices=adj.copy()
+    prices.attrs["unadjusted"]=[s for s in quoted if s not in adj or not adj[s].notna().any()]
     for sym in quoted:
         if sym not in prices or prices[sym].notna().sum()==0: prices[sym]=quoted[sym]
     return prices,extract("Volume"),quoted
@@ -191,7 +194,7 @@ with st.sidebar:
     st.divider()
     st.markdown("#### Markedsskanner")
     groups=st.multiselect("Markeder",MARKETS,default=["Oslo Børs"],key="market_groups")
-    period=st.selectbox("Kurshistorikk",["2y","5y","10y"],index=1)
+    period=st.selectbox("Kurshistorikk",["2y","5y","10y"],index=1,help="Velg 10 år for 63-dagersfilteret. 2 år er kun til teknisk analyse.")
     custom=st.text_input("Ekstra symboler (maks 10)",placeholder="F.eks. OR.PA, MAERSK-B.CO")
     extra=list(dict.fromkeys(x.strip().upper() for x in custom.split(",") if x.strip() and len(x.strip())<=20 and all(c.isalnum() or c in ".-^=" for c in x.strip())))[:10]
     symbols=list(dict.fromkeys([sym for sym,a in ASSETS.items() if a[1] in groups]+extra))
@@ -235,9 +238,10 @@ if refresh or demo:
                 ranked,errors=screen(p,symbols)
                 if ranked.empty: raise ValueError("Ingen instrumenter hadde nok fersk historikk.")
                 ranked,risk=enrich(p,volumes,ranked,quoted)
-                st.session_state.market_snapshot={"prices":p,"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
+                st.session_state.market_snapshot={"prices":p,"volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
                 st.session_state.fundamentals={}
                 st.session_state.pop("builder_model",None)
+                st.session_state.pop("replay_result",None)
                 st.session_state.pop('weather_snapshot',None)
         except Exception as e:
             st.error(f"Oppdatering mislyktes: {e}. Eventuell tidligere analyse er beholdt.")
@@ -580,7 +584,7 @@ elif tab=="Vær og lag":
     st.caption("Én valgt geografisk proxy er ikke produksjonsvektet og dekker ikke avlingsfaser eller sikringsavtaler. Værmodulen påvirker derfor ikke kjøp/salg før historiske prognoser og produksjonsdata er validert.")
 elif tab=="Porteføljebygger":
     st.subheader("Bygg foreslått portefølje")
-    st.caption("Kombinerer tekniske kjøpskandidater med validerte modellestimater for positiv NOK-avkastning og historisk risiko. Ingen ordre sendes.")
+    st.caption("Kombinerer tekniske kjøpskandidater med eksperimentelle modellestimater for positiv NOK-avkastning og historisk risiko. Ingen ordre sendes.")
     if "quotes" not in snap:
         st.warning("Oppdater skannen for å hente ujusterte sluttkurser til porteføljebyggeren.")
     else:
@@ -607,14 +611,26 @@ elif tab=="Porteføljebygger":
             max_position_pct=b.slider("Maks vekt per posisjon (%)",5,100,30,key="builder_position_cap",help="Maksimalt kjøpsbudsjett per posisjon som andel av total kapital, inklusive estimerte kostnader.")
             with st.expander("Handelskostnader"):
                 a,b=st.columns(2)
-                fee=a.number_input("Kurtasje per kjøp (NOK)",min_value=0.,max_value=10000.,value=29.,step=5.,key="builder_fee")
+                fee=a.number_input("Minstekurtasje per kjøp (NOK)",min_value=0.,max_value=10000.,value=29.,step=5.,key="builder_fee")
                 bps=b.number_input("Spread og valutakostnad (bps)",min_value=0.,max_value=1000.,value=15.,step=5.,key="builder_bps")
-                st.caption("Juster etter meglerens priser. 100 bps = 1 %. Skatt og eventuelle andre avgifter er ikke inkludert.")
+                commission_bps=st.number_input("Prosentkurtasje (bps)",0.,1000.,0.,key="builder_commission_bps")
+                st.caption("Høyeste av minimum og prosentkurtasje brukes. Juster etter meglerens priser. 100 bps = 1 %. Skatt og eventuelle andre avgifter er ikke inkludert.")
+        st.session_state.research_settings=dict(max_positions=max_positions,cash_pct=reserve,max_risk=max_risk,
+            commission=fee,commission_bps=commission_bps,spread_bps=bps,sectors_limit=sector_cap,
+            horizons=horizons,risk_weight=risk_weight/100,min_probability=min_prob/100,
+            max_position_pct=max_position_pct,weight_exponent=weight_exponent)
+        st.session_state.research_capital=capital
+        if snap.get("unadjusted"):
+            st.warning("Ujusterte serier utelates fra modellutvalget. Kontroller datadekningen.")
+        eligible_rank=rank[~rank.Ticker.isin(snap.get("unadjusted",[]))]
         if st.button("Beregn oppside og bygg portefølje",type="primary",width="stretch"):
             progress=st.progress(0,text="Trener og validerer modellene på historiske NOK-kurser …")
             with st.spinner("Tester 5, 21 og 63 handelsdager for kjøpskandidatene …"):
                 try:
-                    st.session_state.builder_model=evaluate_candidates(rank,risk,p,progress.progress)
+                    st.session_state.pop("builder_model",None)
+                    audit=[]
+                    st.session_state.builder_model=evaluate_candidates(eligible_rank,risk,p,progress.progress,audit)
+                    st.session_state.model_audit=audit
                 except Exception as e:
                     st.error(f"Modellberegning mislyktes: {e}")
             progress.empty()
@@ -622,8 +638,11 @@ elif tab=="Porteføljebygger":
             st.info("Beregn modellene én gang etter hver skann. Velg helst 5–10 års kurshistorikk. Endre deretter kapital og filtre uten å trene modellene på nytt.")
             st.stop()
         estimates,model_errors=st.session_state.builder_model
-        st.caption(f"Modeller med bedre historisk Brier-score enn basisraten: {sum(len(v) for v in estimates.values())} · av {len(estimates)*3} mulige kandidathorisonter. Ingen garanti for prognosekvalitet.")
-        proposal=build_proposal(rank,risk,p,snap["quotes"],capital,max_positions,reserve,max_risk,fee,bps,sector_cap,horizons,chosen_markets,estimates=estimates,model_errors=model_errors,risk_weight=risk_weight/100,min_probability=min_prob/100,max_position_pct=max_position_pct,weight_exponent=weight_exponent)
+        st.caption(f"Bestod usikkerhetsfilteret: {sum(len(v) for v in estimates.values())} av {len(estimates)*3} kandidathorisonter. Tomt utvalg er mulig.")
+        with st.expander("Modellforsøk og usikkerhet"):
+            st.write("Krever positiv Brier-gevinst i begge halvperioder og i et utvalg uten overlapp, minst 12 tidsblokker, positiv nedre intervallgrense og en ensidig tilnærmet test med Bonferroni-korreksjon for skannen.")
+            st.dataframe(pd.DataFrame(st.session_state.get("model_audit",[])))
+        proposal=build_proposal(eligible_rank,risk,p,snap["quotes"],capital=capital,markets=chosen_markets,estimates=estimates,model_errors=model_errors,**st.session_state.research_settings)
         trades=proposal["trades"]
         a,b,c,d=st.columns(4)
         a.metric("Kjøpsforslag",len(trades))
@@ -635,6 +654,7 @@ elif tab=="Porteføljebygger":
             st.info("Ingen kandidater tilfredsstiller gjeldende filtre og budsjett. Du kan endre beløp, antall posisjoner, markeder eller risikofilter. Kapitalen forblir uinvestert.")
         else:
             st.subheader("Foreslåtte handler")
+            show_risk(p,trades)
             weights_chart=trades[["Ticker","Målvekt","Vekt"]].sort_values("Vekt",ascending=False)
             order=weights_chart.Ticker.tolist()
             weights_chart=weights_chart.melt(id_vars="Ticker",var_name="Serie",value_name="Andel")
@@ -725,35 +745,38 @@ elif tab=="Porteføljebygger":
             with st.expander(f'Utelatte kjøpskandidater ({len(proposal["excluded"])})'):
                 table(proposal["excluded"])
         with st.expander("Slik velges kjøp, vekting og tidshorisont"):
-            st.write("Utvalget starter med tekniske kjøpskandidater. For hver testes logistisk regresjon på historiske NOK-kurser, med separat walk-forward for 5, 21 og 63 handelsdager. Kun estimater med lavere Brier-score enn historisk basisrate brukes. Kandidater rangeres etter beste tillatte horisonts risikokorrigerte rangscore, deretter teknisk score. Kun fersk kurs, NOK-risiko og kjente handelbare instrumenter inkluderes. Kjøpsbudsjett fordeles proporsjonalt etter max(0,01, rangscore) opphøyd i valgt vektingsstyrke (0 = lik vekting, 1–3 = økende forskjeller). Ingen posisjon kan bruke mer enn maksimalvekten av total kapital. En begrenset posisjon gir overskuddsbudsjett til andre opp til deres maksvekt. Dersom færre kandidater kvalifiserer, reduseres investeringsrammen proporsjonalt. Brøkdeler kjøpes ikke, og sektor-/risikogrenser, gebyrer og prisen kan etterlate mer kontantbeholdning enn valgt reserve.")
+            st.write("Utvalget starter med tekniske kjøpskandidater. For hver testes logistisk regresjon på historiske NOK-kurser, med separat walk-forward for 5, 21 og 63 handelsdager. Krever lavere Brier-feil og bestått usikkerhetsfilter. For 63 dager kreves mer enn fem års historikk. Kandidater rangeres etter beste tillatte horisonts risikokorrigerte rangscore, deretter teknisk score. Kun fersk kurs, NOK-risiko og kjente handelbare instrumenter inkluderes. Kjøpsbudsjett fordeles proporsjonalt etter max(0,01, rangscore) opphøyd i valgt vektingsstyrke (0 = lik vekting, 1–3 = økende forskjeller). Ingen posisjon kan bruke mer enn maksimalvekten av total kapital. En begrenset posisjon gir overskuddsbudsjett til andre opp til deres maksvekt. Dersom færre kandidater kvalifiserer, reduseres investeringsrammen proporsjonalt. Brøkdeler kjøpes ikke, og sektor-/risikogrenser, gebyrer og prisen kan etterlate mer kontantbeholdning enn valgt reserve.")
             st.write("**Kort:** 5 handelsdager. **Mellomlang:** 21 handelsdager. **Lang:** 63 handelsdager. Rangscore = P(oppgang) − valgt risikofradrag × gjennomsnittet av risikograd/3 og historisk horisonttap ved 10-persentil (tap/30 %, avgrenset til 0–1). Dette er en justerbar heuristikk, ikke forventet avkastning.")
             st.caption("Taggene angir modellens estimerings- og oppfølgingsvindu, ikke testede optimale holdetider. Modell- og horisontvalg kan gi seleksjonsbias, og overlappende testobservasjoner er ikke uavhengige. Positiv avkastningssannsynlighet sier ikke noe om forventet gevinststørrelse. De betyr ikke at instrumentet må selges ved utløp. Regnskap, likviditetsrisiko, valutarisiko og personlige forhold kan endre vurderingen. Kontroller markedsplassens lotstørrelser og meglerens produktutvalg. Ingen avkastningsgaranti.")
         st.caption("Forskningsforslag, ikke en personlig egnethetsvurdering. Jeg er ikke finansiell rådgiver.")
 
 elif tab=="Portefølje":
-    st.subheader("Historisk papirsimulering i NOK")
-    st.caption("Månedsvis rebalansering, beslutning ved sluttkurs og simulert utførelse ved neste felles sluttkurs. Ingen giring eller short. Futures utelatt. Brøkdeler av aksjer antas mulig.")
-    pool=rank[~rank.Marked.isin(["Råvarer","Egendefinert"])].Ticker.tolist()
-    opts=[s for s in ASSETS if s in pool and ASSETS[s][1] in ["Oslo Børs","USA","Europa","Asia","ETF"]]
-    defaults=[s for s in ["DNB.OL","EQNR.OL","MOWI.OL","KOG.OL","AAPL","VT","GLD"] if s in opts]
-    chosen=st.multiselect("Instrumenter å teste (maks 15)",opts,default=defaults if len(defaults)>=2 else opts[:6],max_selections=15)
-    capital=st.number_input("Startkapital (NOK)",min_value=1000,max_value=10000000,value=10000,step=1000)
-    a,b,c=st.columns(3)
-    k=a.slider("Maks antall posisjoner",1,6,3)
-    fee=b.number_input("Kurtasje per instrument (kr)",min_value=0.,value=29.,step=5.)
-    bps=c.number_input("Spread/valutakostnad (bps)",min_value=0.,value=15.,step=5.)
-    if st.button("Kjør simulering",type="primary"):
-        try:
-            nok,missing=to_nok(p,chosen)
-            if missing: st.warning(f"Utelatt: {missing}")
-            curve,trades,s1,s2=portfolio(nok,capital,k,fee,bps)
-            a,b,c=st.columns(3); a.metric("Sluttverdi",f"{curve.iloc[-1,0]:,.0f} kr"); b.metric("Avkastning",fmt(s1["Totalavkastning"])); c.metric("Handelskostnad",f"{trades['Kostnad NOK'].sum() if len(trades) else 0:,.0f} kr")
-            st.line_chart(curve); stat_table(s1,s2)
-            if len(trades):
-                with st.expander("Rebalanseringer"): table(trades)
-            st.download_button("Eksporter historisk portefølje",curve.to_csv().encode("utf-8-sig"),"portfolio.csv","text/csv")
-            st.caption("Referansen er likt vektet kjøp-og-hold fra samme startdato, før kostnader. Dagens valgte univers skaper overlevelses-/seleksjonsbias; skatt, full spread, instrumenttilgjengelighet og praktisk minimumsstørrelse er ikke modellert.")
-        except Exception as e: st.error(f"Simulering ikke tilgjengelig: {e}")
+    show_replay(snap,rank)
+    with st.expander("Teknisk referanse fra v4.3 · separat strategi"):
+        st.caption("Den gamle strategien bruker brøkdeler, positiv teknisk score og andre kjøpsregler enn byggeren.")
+        st.subheader("Historisk papirsimulering i NOK")
+        st.caption("Månedsvis rebalansering, beslutning ved sluttkurs og simulert utførelse ved neste felles sluttkurs. Ingen giring eller short. Futures utelatt. Brøkdeler av aksjer antas mulig.")
+        pool=rank[~rank.Marked.isin(["Råvarer","Egendefinert"])].Ticker.tolist()
+        opts=[s for s in ASSETS if s in pool and ASSETS[s][1] in ["Oslo Børs","USA","Europa","Asia","ETF"]]
+        defaults=[s for s in ["DNB.OL","EQNR.OL","MOWI.OL","KOG.OL","AAPL","VT","GLD"] if s in opts]
+        chosen=st.multiselect("Instrumenter å teste (maks 15)",opts,default=defaults if len(defaults)>=2 else opts[:6],max_selections=15)
+        capital=st.number_input("Startkapital (NOK)",min_value=1000,max_value=10000000,value=10000,step=1000)
+        a,b,c=st.columns(3)
+        k=a.slider("Maks antall posisjoner",1,6,3)
+        fee=b.number_input("Kurtasje per instrument (kr)",min_value=0.,value=29.,step=5.)
+        bps=c.number_input("Spread/valutakostnad (bps)",min_value=0.,value=15.,step=5.)
+        if st.button("Kjør simulering",type="primary"):
+            try:
+                nok,missing=to_nok(p,chosen)
+                if missing: st.warning(f"Utelatt: {missing}")
+                curve,trades,s1,s2=portfolio(nok,capital,k,fee,bps)
+                a,b,c=st.columns(3); a.metric("Sluttverdi",f"{curve.iloc[-1,0]:,.0f} kr"); b.metric("Avkastning",fmt(s1["Totalavkastning"])); c.metric("Handelskostnad",f"{trades['Kostnad NOK'].sum() if len(trades) else 0:,.0f} kr")
+                st.line_chart(curve); stat_table(s1,s2)
+                if len(trades):
+                    with st.expander("Rebalanseringer"): table(trades)
+                st.download_button("Eksporter historisk portefølje",curve.to_csv().encode("utf-8-sig"),"portfolio.csv","text/csv")
+                st.caption("Referansen er likt vektet kjøp-og-hold fra samme startdato, før kostnader. Dagens valgte univers skaper overlevelses-/seleksjonsbias; skatt, full spread, instrumenttilgjengelighet og praktisk minimumsstørrelse er ikke modellert.")
+            except Exception as e: st.error(f"Simulering ikke tilgjengelig: {e}")
 elif tab=="Modellkontroll":
     st.subheader("Walk-forward: sannsynlighet for prisoppgang")
     symbol=st.selectbox("Velg instrument",rank.Ticker.tolist(),key="ml_symbol")
@@ -761,11 +784,15 @@ elif tab=="Modellkontroll":
     if st.button("Tren og evaluer modellen",type="primary"):
         try:
             with st.spinner("Trener logistisk regresjon på utvidende historiske vinduer …"): result=probability(p[symbol],horizon)
-            if result["better"]:
+            lo,hi=result["interval"]
+            st.write(f"Brier skill {result['skill']:.2%} · log loss {result['logloss']:.3f} · prognoseskjevhet {result['bias']:+.1%}")
+            st.caption(f"Brier-gevinst, omtrentlig 95 % blokkintervall [{lo:.4f}, {hi:.4f}]. Blokklengde {result['block']} dager. {result['count_nonoverlap']} utfall uten overlapp. Lokal kursserie. Porteføljebyggeren bruker NOK.")
+            st.download_button("Eksporter testprognoser",result["observations"].to_csv(index=False),"prognoser.csv")
+            if passes(result,len(rank)*3):
                 st.metric(f"Modellestimert P(oppgang, {horizon} dager)",fmt(result["prob"]))
                 st.info("Lavere historisk Brier-feil enn basisraten. Dette er foreløpig modellestimat, ikke dokumentert prognosekvalitet eller kjøpssignal.")
             else:
-                st.warning("Modellen slo ikke en enkel historisk basisrate. Siste sannsynlighetsestimat skjules derfor som beslutningsstøtte.")
+                st.warning("Modellen oppfylte ikke alle krav til forbedring og statistisk usikkerhet. Siste sannsynlighetsestimat skjules derfor som beslutningsstøtte.")
             a,b,c=st.columns(3); a.metric("Brier modell",f"{result['brier']:.4f}"); b.metric("Brier basisrate",f"{result['baseline']:.4f}"); c.metric("Testobservasjoner",result["n"])
             cal=result["calibration"].copy(); cal["Estimert"]=cal.Estimert.map(fmt); cal["Observert"]=cal.Observert.map(fmt); table(cal)
             st.caption("Logistisk regresjon med standardisering på treningsdata; utvidende vinduer, 63 observasjoner per testblokk og horisontbuffer for overlappende treningsmål. Brier bør være lavere. Utfall overlapper; estimatene er ikke eksternt kalibrert og inkluderer ikke vær/regnskap. Ingen automatisk handel.")
@@ -801,4 +828,4 @@ elif tab=="Papirlogg":
             except Exception as e: st.error(f"Kunne ikke lese journal: {e}")
         st.caption("Utfallet måles fra neste tilgjengelige dagslutt etter registrering, i lokal valuta og før kostnader. Ikke porteføljeavkastning; bruk historikk og valutadata i porteføljefanen. Journalen lagres hos deg som fil, ikke i en skybasert database.")
 st.divider()
-st.caption("Investment Signal Tracker 3.0 · Analyse ved forespurt oppdatering, ikke bakgrunnsskanning · Ingen betalt AI-API · Kilder kan være forsinket eller utilgjengelige.")
+st.caption("Investment Signal Tracker 4.4 · Analyse ved forespurt oppdatering, ikke bakgrunnsskanning · Ingen betalt AI-API · Kilder kan være forsinket eller utilgjengelige.")

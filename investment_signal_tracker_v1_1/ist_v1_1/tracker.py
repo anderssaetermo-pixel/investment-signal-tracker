@@ -98,6 +98,7 @@ def to_nok(prices,symbols):
                 def align(s):
                     return clean(prices[s]).reindex(p.index,method="ffill",tolerance=pd.Timedelta(days=4))
                 fx=align("USDNOK=X")/align(FX_CROSS[currency]) if currency in FX_CROSS else align(FX[currency])
+                if currency=="GBP" and s.endswith(".L"): fx=fx/100
                 p=(p*fx.where(fx>0)).replace([np.inf,-np.inf],np.nan).dropna()
             if len(p)<240 or (p<=0).any(): raise ValueError("Utilstrekkelig kurs/valutadata")
             out[s]=p
@@ -160,13 +161,14 @@ def probability(p,h=21):
     y=(x.close.shift(-h)/x.close-1)
     labeled=x.iloc[:-h].copy(); target=(y.iloc[:-h]>0).astype(int)
     if len(labeled)<440: raise ValueError("Velg minst 5 års historikk for sannsynlighetsmodell")
-    preds=[]; actual=[]; baseline=[]
+    preds=[]; actual=[]; baseline=[]; dates=[]
     for start in range(300+h,len(labeled),63):
         end=min(start+63,len(labeled)); train_end=start-h
         yy=target.iloc[:train_end]
         if yy.nunique()<2: continue
         model=make_pipeline(StandardScaler(),LogisticRegression(C=.3,max_iter=500))
         model.fit(labeled[cols].iloc[:train_end],yy)
+        dates.extend(labeled.index[start:end])
         preds.extend(model.predict_proba(labeled[cols].iloc[start:end])[:,1])
         actual.extend(target.iloc[start:end]); baseline.extend([yy.mean()]*(end-start))
     if len(preds)<100 or target.nunique()<2: raise ValueError("For få valideringsobservasjoner")
@@ -176,7 +178,8 @@ def probability(p,h=21):
     latest=float(model.predict_proba(x[cols].tail(1))[0,1])
     bins=pd.DataFrame({"p":preds,"y":actual}); bins["bin"]=pd.cut(bins.p,[0,.2,.4,.6,.8,1],include_lowest=True)
     report=bins.groupby("bin",observed=True).agg(Estimert=("p","mean"),Observert=("y","mean"),Antall=("y","size")).reset_index(); report["bin"]=report["bin"].astype(str)
-    return {"prob":latest,"brier":score,"baseline":base,"n":len(preds),"calibration":report,"better":score<base,"accuracy":float(np.mean((np.array(preds)>=.5)==np.array(actual)))}
+    from validation import diagnostics
+    return {**diagnostics(preds,actual,baseline,h,dates),"prob":latest,"brier":score,"baseline":base,"n":len(preds),"calibration":report,"better":score<base,"accuracy":float(np.mean((np.array(preds)>=.5)==np.array(actual)))}
 # Selected proxy locations; not production-weighted and no claim of country-wide coverage.
 REGIONS={"ZW=F":[("Kansas, USA",38.5,-98.0),("Nord-Frankrike",49.8,2.3)],"ZC=F":[("Iowa, USA",42.0,-93.5),("Mato Grosso, Brasil",-12.5,-55.5)],"ZS=F":[("Mato Grosso, Brasil",-12.5,-55.5),("Iowa, USA",42.0,-93.5)],"KC=F":[("Minas Gerais, Brasil",-21.4,-45.0),("Dak Lak, Vietnam",12.7,108.0)],"CC=F":[("Elfenbenskysten",6.6,-6.5),("Ghana",6.7,-1.6)],"SB=F":[("São Paulo, Brasil",-21.2,-48.0)],"NG=F":[("Chicago, USA",41.88,-87.63),("Houston, USA",29.76,-95.37)]}
 def lag_study(weather,close,field="precipitation_sum"):

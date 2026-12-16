@@ -124,7 +124,7 @@ class BuilderTest(unittest.TestCase):
             estimates,errors=evaluate_candidates(rank,risk,prices)
         self.assertEqual(estimates["DNB.OL"],{})
         self.assertIn("slo ikke",errors["DNB.OL"])
-        with patch("portfolio_builder.probability",return_value={"better":True,"prob":.7,"brier":.2,"baseline":.23,"n":200}):
+        with patch("portfolio_builder.probability",return_value={"better":True,"blocks":20,"stable":True,"interval":(.01,.06),"nonoverlap":.01,"tail":.00001,"prob":.7,"brier":.2,"baseline":.23,"n":200}):
             estimates,errors=evaluate_candidates(rank,risk,prices)
         self.assertEqual(len(estimates["DNB.OL"]),3)
 
