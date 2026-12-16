@@ -10,7 +10,7 @@ from tracker import ASSETS, screen, stats, features
 from risk_engine import enrich
 from portfolio_builder import build_proposal, evaluate_candidates, order_cost
 
-VERSION = "4.5"
+VERSION = "4.7"
 BUILDER = "Porteføljebygger"
 HOLD = "Kjøp og hold"
 EQUAL = "Lik vekt"
@@ -19,7 +19,9 @@ TREND = "Over SMA200"
 INV = "Invers volatilitet"
 CASH = "Kontanter"
 TECH = "Teknisk rangering"
-STRATEGIES = (BUILDER, HOLD, EQUAL, MOM, TECH, TREND, INV, CASH)
+MINVAR = "Minste varians"
+ERC = "Lik risiko"
+STRATEGIES = (BUILDER, HOLD, EQUAL, MOM, TECH, TREND, INV, MINVAR, ERC, CASH)
 
 
 def decide(prices, quotes, symbols, day, capital, settings, audit, volumes=None):
@@ -66,6 +68,43 @@ def execute(book, targets, prices, cfg, day, log, name, decision):
     return cash, units
 
 
+def risk_weights(history, name):
+    """Long-only reference portfolios, estimated from the last 252 returns."""
+    from scipy.optimize import minimize
+    from sklearn.covariance import LedoitWolf
+    r=history.tail(253).pct_change(fill_method=None).dropna()
+    if len(r)<100:
+        raise ValueError("For kort historikk for risikovekter.")
+    cov=LedoitWolf().fit(r).covariance_
+    n=len(r.columns)
+    scale=np.trace(cov)/n
+    if scale<=0:
+        return pd.Series(1/n,index=r.columns)
+    c=cov/scale+np.eye(n)*1e-6
+    if name==MINVAR:
+        result=minimize(lambda w:.5*w@c@w,np.ones(n)/n,jac=lambda w:c@w,
+                        bounds=[(0.,1.)]*n,constraints={"type":"eq","fun":lambda w:w.sum()-1},
+                        method="SLSQP",options={"ftol":1e-11})
+    else:
+        result=minimize(lambda w:.5*w@c@w-np.log(w).sum(),np.ones(n),
+                        jac=lambda w:c@w-1/w,bounds=[(1e-8,None)]*n,
+                        method="L-BFGS-B",options={"ftol":1e-12})
+    if not result.success or not np.isfinite(result.x).all():
+        raise ValueError("Risikoberegningen konvergerte ikke.")
+    return pd.Series(result.x/result.x.sum(),index=r.columns)
+
+
+def global_index(prices, dates):
+    if not {'VT','USDNOK=X'}<=set(prices) or 'VT' in prices.attrs.get('unadjusted',[]):
+        return None
+    pair=prices[['VT','USDNOK=X']].sort_index()
+    aligned=pd.concat([pair[s].dropna().reindex(dates,method='ffill',tolerance=pd.Timedelta(days=4))
+                       for s in pair],axis=1)
+    if not np.isfinite(aligned).all().all() or (aligned<=0).any().any():
+        return None
+    return aligned.prod(axis=1)
+
+
 def reference(name, history, quote, nav, cfg):
     if name==CASH:
         return {}
@@ -82,6 +121,8 @@ def reference(name, history, quote, nav, cfg):
     if name==INV:
         weights=1/history.tail(64).pct_change(fill_method=None).std().replace(0,np.nan)
         weights=weights.dropna()
+    if name in (MINVAR,ERC):
+        weights=risk_weights(history,name)
     budgets=weights/weights.sum()*nav*(1-cfg['cash_pct']/100)
     out={}
     for s,budget in budgets.items():
@@ -92,7 +133,9 @@ def reference(name, history, quote, nav, cfg):
     return out
 
 
-def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=None, volumes=None):
+def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=None, volumes=None, annual_cash=0.):
+    if not 0<=annual_cash<=.5:
+        raise ValueError("Ugyldig kontantrente.")
     if not symbols or len(set(symbols))!=len(symbols) or any(ASSETS[s][1]!='Oslo Børs' for s in symbols):
         raise ValueError("Velg ulike Oslo-aksjer.")
     if step<1 or periods<1 or capital<=0:
@@ -119,6 +162,7 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
         day=p.index[i]; px=q.iloc[i]; row={}
         for name, (cash,units) in books.items():
             if i>start:
+                cash*=(1+annual_cash)**((day-p.index[i-1]).days/365)
                 cash+=sum(n*payouts.at[day,s] for s,n in units.items())
             if name in pending:
                 cash,units=execute((cash,units),pending[name],px,cfg,day,ledger,name,p.index[i-1])
@@ -144,14 +188,27 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
         if idx.iloc[1]>0 and idx.iloc[-1]>0:
             curve['OSEBX (brutto)']=idx.ffill()/idx.iloc[1]*capital
             curve.iloc[:2,-1]=capital
+    global_nok=global_index(prices,curve.index)
+    if global_nok is not None:
+        curve['VT i NOK (brutto)']=global_nok/global_nok.iloc[1]*capital
+        curve.iloc[:2,-1]=capital
     log=pd.DataFrame(ledger,columns=['Strategi','Beslutning','Utført dato','Ticker','Antall','Kurs','Kostnad','Status'])
     summary=[]
     for name, levels in curve.items():
         orders=log[log.Strategi==name]
-        summary.append(dict(Strategi=name,Sluttverdi=levels.iloc[-1],Kostnader=orders.Kostnad.sum(),
+        fees=orders.Kostnad.sum() if name in books else np.nan
+        traded=(orders.Antall.abs()*orders.Kurs).sum()
+        extra=sum(o.Kostnad*(1+annual_cash)**((curve.index[-1]-o[2]).days/365)
+                  for o in orders.itertuples(index=False))
+        excess=levels.pct_change(fill_method=None)-curve[CASH].pct_change(fill_method=None)
+        ratio=excess.mean()/excess.std()*np.sqrt(252) if excess.std()>1e-10 else np.nan
+        summary.append(dict(Strategi=name,Sluttverdi=levels.iloc[-1],Kostnader=fees,
+                            **{"Ved doble kostnader":levels.iloc[-1]-extra if name in books else np.nan,
+                               "Handlet / snittkapital":traded/levels.mean() if name in books else np.nan,
+                               "Sharpe mot kontanter":ratio},
                             Handler=int((orders.Antall!=0).sum()),**stats(levels.pct_change(fill_method=None))))
     digest=hashlib.sha256()
-    for frame in (p,q,prices.filter(items=['OSEBX.OL']).reindex(p.index),
+    for frame in (p,q,prices.filter(items=['OSEBX.OL','VT','USDNOK=X']),
                   volumes.reindex(index=p.index,columns=symbols) if volumes is not None else pd.DataFrame()):
         digest.update(pd.util.hash_pandas_object(frame,index=True).values.tobytes())
     code=hashlib.sha256()
@@ -159,7 +216,7 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
         code.update(Path(__file__).with_name(file).read_bytes())
     manifest=dict(version=VERSION,code=code.hexdigest(),data=digest.hexdigest(),symbols=symbols,
                   start=str(curve.index[0].date()),end=str(curve.index[-1].date()),
-                  periods=periods,step=step,capital=capital,settings=cfg,sklearn=sklearn.__version__,
+                  periods=periods,step=step,capital=capital,settings=cfg,annual_cash=annual_cash,sklearn=sklearn.__version__,
                   pandas=pd.__version__,numpy=np.__version__,decisions=decisions,models=audits)
     return curve,pd.DataFrame(summary),log,manifest
 
@@ -170,7 +227,7 @@ def snapshot_archive(snap,symbols):
     with zipfile.ZipFile(buffer,"w",compression=zipfile.ZIP_DEFLATED) as z:
         for key in ("prices","quotes","volumes"):
             if key in snap:
-                frame=snap[key].filter(items=list(symbols)+["OSEBX.OL"])
+                frame=snap[key].filter(items=list(symbols)+["OSEBX.OL","VT","USDNOK=X"])
                 z.writestr(key+".csv",frame.to_csv(index_label="Date"))
     return buffer.getvalue()
 

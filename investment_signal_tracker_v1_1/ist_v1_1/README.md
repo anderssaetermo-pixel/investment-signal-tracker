@@ -1,6 +1,10 @@
-# Investment Signal Tracker 4.5
+# Investment Signal Tracker 4.7
 
 Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt OpenAI-API. Kursene oppdateres på forespørsel og caches i én time.
+
+## 4.6 og 4.7 – referanser og risiko
+
+Historisk simulering viser årlig kontantrente (standard 0 %), Sharpe mot kontanter, brutto handelsbeløp i forhold til gjennomsnittsverdi og doble kostnader ved faste handler. VT i NOK og OSEBX vises brutto ved datadekning. Minste varians og lik risiko beregnes uten shortsalg og med krympet kovarians. Disse referansene har egne vekter uten byggerens posisjonstak.
 
 ## 4.5 – prospektiv kontroll og faktortest
 

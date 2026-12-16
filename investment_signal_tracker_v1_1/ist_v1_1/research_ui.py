@@ -2,7 +2,7 @@
 import json
 import streamlit as st
 import pandas as pd
-from research import replay, BUILDER, portfolio_risk, snapshot_archive
+from research import VERSION, replay, BUILDER, portfolio_risk, snapshot_archive
 
 
 def show_risk(prices,trades):
@@ -43,6 +43,7 @@ def show_replay(snap,rank):
     cfg["commission"]=a.number_input("Minstekurtasje (kr)",0.,10000.,float(cfg["commission"]))
     cfg["commission_bps"]=b.number_input("Kurtasje (bps)",0.,1000.,float(cfg["commission_bps"]))
     cfg["spread_bps"]=c.number_input("Spread per handel (bps)",0.,1000.,float(cfg["spread_bps"]))
+    rate=st.number_input("Effektiv årlig kontantrente (%)",0.,50.,0.,step=.25)/100
     st.caption("Med 63 dagers prognose krever filteret minst 12 blokker à 126 testdager. Velg 10 års data for å kunne oppfylle kravet.")
     if snap.get('demo'):
         st.warning("Syntetisk test. Resultatene sier ingenting om markedet.")
@@ -50,12 +51,12 @@ def show_replay(snap,rank):
         st.error("Justerte kurser mangler. Fjern instrumenter uten justert serie.")
         return
     st.caption("Kurtasje er høyeste av minstebeløp og prosentsats. 15 bps = 0,15 %. Samme kostnader gjelder alle handlede strategier. Kjøp og hold har kun inngangskostnad.")
-    key=json.dumps([snap['time'],selected,capital,step,periods,cfg,snap['demo']],sort_keys=True)
+    key=json.dumps([VERSION,rate,snap['time'],selected,capital,step,periods,cfg,snap['demo']],sort_keys=True)
     if st.button("Kjør historisk test",type="primary"):
         st.session_state.pop("replay_result",None)
         bar=st.progress(0,text="Beregner historiske forslag …")
         try:
-            result=replay(snap["prices"],snap["quotes"],selected,capital,cfg,periods,step,bar.progress,snap.get("volumes"))
+            result=replay(snap["prices"],snap["quotes"],selected,capital,cfg,periods,step,bar.progress,snap.get("volumes"),annual_cash=rate)
             result[-1].update(synthetic=bool(snap["demo"]),retrieved=snap["time"])
             st.session_state.replay_result=(key,result)
         except (KeyError,ValueError) as exc:
@@ -70,7 +71,8 @@ def show_replay(snap,rank):
         st.warning("Byggeren gjennomførte ingen handler. Kontantresultatet dokumenterer ingen prognoseevne.")
     st.line_chart(curve)
     st.dataframe(summary.set_index("Strategi").style.format({k:"{:.1%}" for k in ["Totalavkastning","Årlig avkastning","Årlig volatilitet","Maksimalt verdifall"]}).format({"Sluttverdi":"{:,.0f}","Kostnader":"{:,.0f}","Sharpe (0 % rente)":"{:.2f}"},na_rep="–"))
-    st.caption("Hele enheter. Salg før kjøp. Utbytte tilnærmes fra justeringsfaktorer. Ingen skatt, sluttsalg eller kontantrente. Referansene bruker samme reserve, men egne utvalgsregler. OSEBX vises brutto når tilgjengelig. Dagens aksjeutvalg gir seleksjons- og overlevelsesskjevhet.")
+    st.caption("Hele enheter. Salg før kjøp. Utbytte tilnærmes fra justeringsfaktorer. Ingen skatt eller sluttsalg. Kontantrente beregnes per kalenderdag. Referansene bruker samme reserve, men egne utvalgsregler. OSEBX og VT i NOK er brutto sammenligninger når tilgjengelig. VT bruker amerikansk sluttkurs og siste tilgjengelige valutakurs, inntil fire dager gamle. Dagens aksjeutvalg gir seleksjons- og overlevelsesskjevhet.")
+    st.caption("Minste varians og lik risiko bruker 252 dagers Ledoit–Wolf-kovarians uten shortsalg. Handlet beløp inkluderer kjøp og salg. Doble kostnader viser samme handler med ekstra gebyr og tapt rente. Endret dekning og nye ordre simuleres ikke.")
     with st.expander("Beslutninger og modellforsøk"):
         st.json(manifest["decisions"],expanded=False)
         st.dataframe(pd.DataFrame(manifest["models"]))
