@@ -11,7 +11,7 @@ from tracker import ASSETS
 from portfolio_builder import HORIZONS
 from portfolio_journal import (new_portfolio, add_event, balance, capture, quote_symbols,
                                mark_to_nok, earliest_event_date, from_proposal)
-from portfolio_store import PortfolioStore, ConflictError, owner_key
+from portfolio_store import PortfolioStore, ConflictError, owner_key, log_database_error
 
 HORIZON_OPTIONS=["Ikke satt",*HORIZONS]
 
@@ -33,6 +33,19 @@ def configuration():
     except (KeyError,FileNotFoundError,TypeError):
         return None
 
+@st.cache_resource(show_spinner=False)
+def _database_health():
+    """One read-only diagnostic per server process, without caching private data."""
+    cfg=configuration()
+    if cfg is None:
+        return "CONFIG"
+    try:
+        PortfolioStore(cfg[0],"0"*64).check_read()
+        return "OK"
+    except Exception as exc:
+        return log_database_error(exc)
+
+
 def access_store(show_login=True):
     cfg=configuration()
     if cfg is None:
@@ -42,6 +55,10 @@ def access_store(show_login=True):
     if not st.user.is_logged_in:
         if show_login:
             st.write("Logg inn med den godkjente Google-kontoen din for å åpne og lagre porteføljer.")
+            if _database_health()=="OK":
+                st.caption("Databaseforbindelse: OK (skrivebeskyttet test).")
+            else:
+                st.caption("Databaseforbindelse: ikke bekreftet.")
             if st.button("Logg inn med Google",key="journal_login",type="primary"):
                 st.login()
         return None
@@ -140,8 +157,9 @@ def render_portfolio_page():
     try:
         store.initialize()
         entries=store.list()
-    except Exception:
-        st.error("Neon-databasen kan ikke leses. Kontroller database-URL, TLS og at databaserollen har nødvendige rettigheter. Ingen data er endret.")
+    except Exception as exc:
+        code=log_database_error(exc)
+        st.error(f"Neon-databasen kan ikke leses (feilkode: {code}). Ingen data er endret.")
         return
 
     with st.expander("Opprett ny portefølje",expanded=not entries):

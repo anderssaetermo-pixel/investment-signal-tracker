@@ -1,8 +1,9 @@
 import unittest
+import certifi
 from unittest.mock import patch, MagicMock
 from uuid import uuid4
 from psycopg.conninfo import conninfo_to_dict
-from portfolio_store import owner_key, PortfolioStore, ConflictError, _safe_dsn
+from portfolio_store import owner_key, PortfolioStore, ConflictError, _safe_dsn, database_error_code
 
 class StoreTest(unittest.TestCase):
     identity={"sub":"opaque-id","iss":"https://accounts.google.com","email":"test@example.com","email_verified":True}
@@ -18,7 +19,23 @@ class StoreTest(unittest.TestCase):
     def test_tls_required(self):
         d=conninfo_to_dict(_safe_dsn("postgresql://user:pw@localhost/db?sslmode=disable"))
         self.assertEqual(d["sslmode"],"verify-full")
-        self.assertEqual(d["sslrootcert"],"system")
+        self.assertEqual(d["sslrootcert"],certifi.where())
+        self.assertEqual(d["connect_timeout"],"15")
+        d=conninfo_to_dict(_safe_dsn("postgresql://u:p@host/db?sslrootcert=/tmp/custom.pem"))
+        self.assertEqual(d["sslrootcert"],"/tmp/custom.pem")
+    def test_diagnostic_never_returns_exception_text(self):
+        self.assertEqual(database_error_code(RuntimeError("password authentication failed secret=abcd")),"AUTH")
+        self.assertEqual(database_error_code(RuntimeError("certificate verify failed")),"TLS")
+        self.assertEqual(database_error_code(RuntimeError("could not translate host name")),"HOST")
+        self.assertEqual(database_error_code(RuntimeError("connection timed out")),"NETWORK")
+        self.assertEqual(database_error_code(RuntimeError("private information")),"UNKNOWN")
+    def test_read_only_check(self):
+        store=PortfolioStore("postgresql://u:p@host/db","0"*64)
+        db=MagicMock()
+        with patch.object(store,"_db") as ctx:
+            ctx.return_value.__enter__.return_value=db
+            store.check_read()
+        self.assertIn("WHERE false",db.execute.call_args.args[0])
     def test_user_scoped_read_and_concurrency(self):
         owner=owner_key(self.identity,["test@example.com"])
         store=PortfolioStore("postgresql://u:p@example.com/db",owner)
