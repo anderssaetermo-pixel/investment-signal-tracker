@@ -10,6 +10,7 @@ import streamlit as st
 import yfinance as yf
 from tracker import ASSETS,FX,FX_CROSS,RELATED,REGIONS,screen,features,fundamental,to_nok,portfolio,probability,lag_study,commodity_equity_lag
 
+from portfolio_builder import build_proposal, evaluate_candidates, HORIZONS
 from risk_engine import BENCHMARKS, BENCHMARK_NAMES, benchmark_for, enrich, risk_fundamentals, LABELS
 
 st.set_page_config(page_title="Investment Signal Tracker",page_icon="📈",layout="wide")
@@ -21,10 +22,16 @@ st.markdown("""<style>
 [data-testid="stMetricValue"]{font-size:1.65rem;color:#17364b;font-weight:700}
 [data-testid="stMetricLabel"]{color:#52657a}
 [data-testid="stVerticalBlockBorderWrapper"]{border-radius:15px}
+[data-testid="stSidebar"] [data-testid="stSelectbox"]{margin-bottom:8px}
+[data-testid="stDataFrame"]{border:1px solid #dce5ee;border-radius:10px;overflow:hidden}
+[data-testid="stButton"] button,[data-testid="stDownloadButton"] button{border-radius:9px;font-weight:600}
+[data-testid="stMetricLabel"] p{font-weight:550}
+[data-testid="stCaptionContainer"] p{color:#536a7c}
+h2{margin-top:10px}
 [data-testid="stRadio"] [role="radiogroup"]{flex-wrap:wrap;gap:5px 13px}
 [data-testid="stRadio"] label{padding:4px 2px}
 h1,h2,h3{letter-spacing:-.025em;color:#102d43}
-.ist-hero{background:#142e45;border:1px solid #294b60;border-radius:18px;padding:24px 26px;margin-bottom:10px;color:#ecf5fa}
+.ist-hero{background:linear-gradient(115deg,#142e45 0%,#124a58 100%);border:1px solid #294b60;border-radius:18px;padding:24px 26px;margin-bottom:10px;color:#ecf5fa}
 .ist-hero h1{margin:0 0 4px;color:#fff;font-size:2.05rem;line-height:1.15}
 .ist-hero p{margin:0;color:#c4d6e3;font-size:.94rem}
 .ist-eyebrow{font-size:.76rem;font-weight:600;color:#75dbcb;letter-spacing:.08em;margin-bottom:8px}
@@ -35,7 +42,7 @@ h1,h2,h3{letter-spacing:-.025em;color:#102d43}
 .ist-card-name{font-size:1rem;font-weight:700;color:#17364b}
 @media(max-width:700px){.block-container{padding-top:1rem}.ist-hero{padding:17px}.ist-hero h1{font-size:1.55rem}[data-testid="stMetricValue"]{font-size:1.35rem}}
 </style>""",unsafe_allow_html=True)
-st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">MARKEDSANALYSE · v3.0</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · risikoprofil, signaler og papirsimulering</p></div>""",unsafe_allow_html=True)
+st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">MARKEDSANALYSE · v4.1</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · kandidater, portefølje og risiko</p></div>""",unsafe_allow_html=True)
 MACROS={"OSEBX.OL":"Oslo Børs (OSEBX)","DX-Y.NYB":"USD-indeks","USDNOK=X":"USD/NOK","^VIX":"VIX","^TNX":"USA 10-årsrente (indeks)","BZ=F":"Brent-olje"}
 MARKETS=["Oslo Børs","USA","Europa","Asia","Råvarer","ETF"]
 RISK_COLORS=[("#e3f4ef","#0a6d5d"),("#fff5d9","#926000"),("#ffe8d7","#a94614"),("#fbe1e7","#a52544")]
@@ -49,6 +56,8 @@ def nok_text(x):
 def choose_instrument(symbol):
     st.session_state.page="Instrument"
     st.session_state.detail_symbol=symbol
+def open_builder():
+    st.session_state.page="Porteføljebygger"
 def oslo_only():
     st.session_state.market_groups=["Oslo Børs"]
     st.session_state.scan_requested=True
@@ -147,7 +156,11 @@ def demo_prices(symbols):
     volume=pd.DataFrame({sym:rng.integers(10000,200000,len(idx)) for sym in symbols},index=idx)
     return prices,volume,prices.copy()
 
+PAGES=["Markedsoversikt","Oslo Børs","Porteføljebygger","Instrument","Risiko","Selskaper","Datadrivere","Vær og lag","Portefølje","Modellkontroll","Papirlogg"]
 with st.sidebar:
+    st.subheader("Arbeidsflate")
+    tab=st.selectbox("Navigasjon",PAGES,key="page",format_func=lambda x:"Historisk simulering" if x=="Portefølje" else x,label_visibility="collapsed")
+    st.divider()
     st.subheader("Markedsskanner")
     groups=st.multiselect("Markeder",MARKETS,default=["Oslo Børs"],key="market_groups")
     period=st.selectbox("Kurshistorikk",["2y","5y","10y"],index=1)
@@ -155,15 +168,15 @@ with st.sidebar:
     extra=list(dict.fromkeys(x.strip().upper() for x in custom.split(",") if x.strip() and len(x.strip())<=20 and all(c.isalnum() or c in ".-^=" for c in x.strip())))[:10]
     symbols=list(dict.fromkeys([sym for sym,a in ASSETS.items() if a[1] in groups]+extra))
     st.caption(f"{len(symbols)} instrumenter i valgt univers")
-    side_refresh=st.button("Oppdater kurser",type="primary",use_container_width=True,key="side_refresh")
-    demo=st.button("Prøv med syntetiske testdata",use_container_width=True)
+    side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh")
+    demo=st.button("Prøv med syntetiske testdata",width="stretch")
     st.divider()
     st.caption("Dagskurser · Yahoo Finance via yfinance · Open-Meteo · SSB. Ingen API-nøkkel. Ingen handel.")
     
-main1,main2,main3=st.columns([1.2,1.0,2.5])
-refresh=main1.button("Skann valgte markeder",type="primary",use_container_width=True,key="main_refresh") or side_refresh or st.session_state.pop("scan_requested",False)
-main2.button("Kun Oslo Børs",use_container_width=True,on_click=oslo_only)
-main3.caption("Signalscore er ikke sannsynlighet for gevinst. Historisk risiko er ikke maksimal mulig risiko.")
+main1,main2,main3=st.columns([1.2,1.0,1.3])
+refresh=main1.button("Skann valgte markeder",type="primary",width="stretch",key="main_refresh") or side_refresh or st.session_state.pop("scan_requested",False)
+main2.button("Kun Oslo Børs",width="stretch",on_click=oslo_only)
+main3.button("Bygg portefølje",width="stretch",on_click=open_builder)
 if "market_snapshot" not in st.session_state or (st.session_state.market_snapshot is not None and "risk" not in st.session_state.market_snapshot): st.session_state.market_snapshot=None
 if refresh or demo:
     if not symbols: st.error("Velg minst ett marked eller ticker.")
@@ -181,8 +194,9 @@ if refresh or demo:
                 ranked,errors=screen(p,symbols)
                 if ranked.empty: raise ValueError("Ingen instrumenter hadde nok fersk historikk.")
                 ranked,risk=enrich(p,volumes,ranked,quoted)
-                st.session_state.market_snapshot={"prices":p,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
+                st.session_state.market_snapshot={"prices":p,"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
                 st.session_state.fundamentals={}
+                st.session_state.pop("builder_model",None)
                 st.session_state.pop('weather_snapshot',None)
         except Exception as e:
             st.error(f"Oppdatering mislyktes: {e}. Eventuell tidligere analyse er beholdt.")
@@ -190,7 +204,7 @@ snap=st.session_state.market_snapshot
 if snap is None:
     st.subheader("Velg marked og start analysen")
     a,b,c=st.columns(3)
-    a.metric("Instrumenter",len(ASSETS)); b.metric("Oslo-noterte aksjer",sum(x[1]=="Oslo Børs" for x in ASSETS.values())); c.metric("Papirkapital","10 000 kr")
+    a.metric("Instrumenter",len(ASSETS)); b.metric("Oslo-noterte aksjer",sum(x[1]=="Oslo Børs" for x in ASSETS.values())); c.metric("Analysemodus","Papirhandel")
     st.write("Start med **Kun Oslo Børs** eller **Skann valgte markeder**. Deretter vises kandidater, forklarende signaler og risikoprofil.")
     st.info("Forskningsverktøy. Ingen ordre sendes. Syntetiske testdata er tilgjengelige i sidepanelet.")
     st.stop()
@@ -202,9 +216,9 @@ if len(rank)<len(snap["symbols"])*.85:
 if symbols!=snap["symbols"]: st.info("Markedsvalget er endret; skann igjen for å bruke det nye utvalget.")
 c1,c2,c3,c4=st.columns(4)
 c1.metric("Analysert",len(rank)); c2.metric("Kjøpskandidater",int(rank.Signal.eq("Kjøpskandidat").sum())); c3.metric("Avvent",int(rank.Signal.eq("Avvent").sum())); c4.metric("Høy / svært høy risiko",int(rank.Risikograd.ge(2).sum()))
-tab=st.radio("Visning",["Markedsoversikt","Oslo Børs","Instrument","Risiko","Selskaper","Datadrivere","Vær og lag","Portefølje","Modellkontroll","Papirlogg"],horizontal=True,label_visibility="collapsed",key="page")
+st.caption("Signalscore er ikke gevinstsannsynlighet. Historisk risiko er ikke maksimalt mulig tap.")
 def table(df):
-    st.dataframe(df,hide_index=True,use_container_width=True)
+    st.dataframe(df,hide_index=True,width="stretch")
 def fmt(x): return f"{x:.1%}" if pd.notna(x) else "–"
 def candidate_cards(frame):
     candidates=frame[frame.Signal.eq("Kjøpskandidat")].sort_values("Score",ascending=False).head(3)
@@ -221,7 +235,7 @@ def candidate_cards(frame):
                 st.markdown(f'<div class="ist-score">{r.Score:.2f}</div><div class="ist-muted">Teknisk rangscore</div>',unsafe_allow_html=True)
                 st.write(f"**{pct(r.Momentum63)}** siste 63 handelsdager")
                 st.caption(f"Nedsidescenario 21d: {pct(r.Stress21)} · {r.RisikoValuta}")
-                st.button("Åpne analyse",key="card_"+r.Ticker+"_"+tab,on_click=choose_instrument,args=(r.Ticker,),use_container_width=True)
+                st.button("Åpne analyse",key="card_"+r.Ticker+"_"+tab,on_click=choose_instrument,args=(r.Ticker,),width="stretch")
 def styled_rank(view):
     display=view[["Ticker","Navn","Signal","Risiko","RisikoValuta","Score","Momentum63","RelStyrke","Risikovol","Stress21","RSI","VolumRatio","Bekreftelser","Dato"]].copy()
     display=display.rename(columns={"RisikoValuta":"Risikovaluta","Momentum63":"63d avk.","RelStyrke":"Mot indeks 63d","Risikovol":"Årlig vol.","Stress21":"21d 10%-persentil","VolumRatio":"Volum x"})
@@ -230,7 +244,7 @@ def styled_rank(view):
     def color_risk(v):
         i=LABELS.index(v); bg,fg=RISK_COLORS[i]; return f"background-color: {bg}; color: {fg}; font-weight: bold"
     def color_signal(v): return "color:#087867;font-weight:bold" if v=="Kjøpskandidat" else "color:#ac3047" if "Salg" in v else "color:#85600f"
-    st.dataframe(display.style.map(color_risk,subset=["Risiko"]).map(color_signal,subset=["Signal"]),hide_index=True,use_container_width=True,column_config={"Score":st.column_config.NumberColumn("Score",format="%.2f"),"RSI":st.column_config.NumberColumn("RSI",format="%.0f")})
+    st.dataframe(display.style.map(color_risk,subset=["Risiko"]).map(color_signal,subset=["Signal"]),hide_index=True,width="stretch",column_config={"Score":st.column_config.NumberColumn("Score",format="%.2f"),"RSI":st.column_config.NumberColumn("RSI",format="%.0f")})
 def risk_panel(symbol, position=None):
     d=risk[symbol]; risk_badge(d["grade"],d["level"])
     a,b,c=st.columns(3)
@@ -283,7 +297,7 @@ if tab in ("Markedsoversikt","Oslo Børs"):
         st.subheader("Kandidater fordelt på risiko")
         counts=universe.groupby(["Risiko","Signal"],observed=True).size().rename("Antall").reset_index()
         chart=alt.Chart(counts).mark_bar(cornerRadiusTopLeft=3,cornerRadiusTopRight=3).encode(x=alt.X("Risiko:N",sort=LABELS,title=None),y=alt.Y("Antall:Q",title="Instrumenter"),color=alt.Color("Signal:N",scale=alt.Scale(domain=["Kjøpskandidat","Avvent","Salgskandidat / unngå"],range=["#159b87","#d5a647","#c25770"])),tooltip=["Risiko","Signal","Antall"]).properties(height=240)
-        st.altair_chart(chart,use_container_width=True)
+        st.altair_chart(chart,width="stretch")
     st.subheader("Markedsbilde")
     macro=[]
     for key,name in MACROS.items():
@@ -306,7 +320,7 @@ elif tab=="Instrument":
     chart=pd.DataFrame({"Kurs":pp,"SMA50":pp.rolling(50).mean(),"SMA200":pp.rolling(200).mean()}).tail(350).reset_index()
     chart=chart.rename(columns={chart.columns[0]:"Dato"}).melt(id_vars="Dato",var_name="Serie",value_name="Verdi").dropna()
     line=alt.Chart(chart).mark_line().encode(x="Dato:T",y=alt.Y("Verdi:Q",scale=alt.Scale(zero=False)),color=alt.Color("Serie:N",scale=alt.Scale(domain=["Kurs","SMA50","SMA200"],range=["#147d86","#e7a532","#7894ae"])),tooltip=["Dato:T","Serie:N",alt.Tooltip("Verdi:Q",format=".2f")]).properties(height=330)
-    st.altair_chart(line,use_container_width=True)
+    st.altair_chart(line,width="stretch")
     st.subheader("Hvorfor får instrumentet dette signalet?")
     a,b=st.columns(2)
     with a:
@@ -354,7 +368,7 @@ elif tab=="Instrument":
         try:
             news=news_for(symbol)
             if news.empty: st.info("Ingen nyheter tilgjengelig.")
-            else: st.dataframe(news,hide_index=True,use_container_width=True,column_config={"Lenke":st.column_config.LinkColumn("Kildeartikkel")})
+            else: st.dataframe(news,hide_index=True,width="stretch",column_config={"Lenke":st.column_config.LinkColumn("Kildeartikkel")})
         except Exception as e: st.warning(f"Nyhetsdata utilgjengelig: {e}")
     st.caption("Råvarefutures er prisindikatorer, ikke direkte handelbare aksjer. Nyheter og regnskap kan forklare en kandidat, men gir ingen garanti for avkastning.")
 elif tab=="Risiko":
@@ -369,7 +383,7 @@ elif tab=="Risiko":
         a,b=st.columns([2.2,1.4])
         with a:
             dots=alt.Chart(frame).mark_circle(size=68,opacity=.8).encode(x=alt.X("Risikovol:Q",title="Årlig historisk volatilitet",axis=alt.Axis(format=".0%")),y=alt.Y("Score:Q",title="Teknisk score"),color=alt.Color("Risiko:N",sort=LABELS,scale=alt.Scale(domain=LABELS,range=["#159b87","#c8a13d","#e0843d","#c25770"])),tooltip=["Ticker","Navn","Risiko","RisikoValuta",alt.Tooltip("Risikovol:Q",format=".1%"),alt.Tooltip("Stress21:Q",format=".1%"),alt.Tooltip("Score:Q",format=".2f")]).properties(height=290)
-            st.altair_chart(dots,use_container_width=True)
+            st.altair_chart(dots,width="stretch")
         with b:
             st.markdown("**Fordeling av risiko**")
             for i,label in enumerate(LABELS):
@@ -440,6 +454,7 @@ elif tab=="Datadrivere":
     st.subheader("Supplerende datakilder å prioritere")
     sources=[
         ("Selskapsmeldinger og innsidehandler","Resultatavvik, guiding, innsidekjøp, tilbakekjøp","Euronext / NewsWeb","https://newsweb.oslobors.no/","Oslo-aksjer"),
+        ("Offentlige shortposisjoner","Endring i publiserte posisjoner; posisjoner under 0,5 % vises ikke","Finanstilsynet","https://ssr.finanstilsynet.no/","Oslo-aksjer"),
         ("Historiske analytikerrevisjoner","Endring i konsensus med publiseringstidspunkt","Dataleverandør / selskapsrapporter","https://live.euronext.com/en/markets/oslo","Aksjer"),
         ("Lagernivå og produksjon","Olje-, gass- og landbruksbalanse","EIA","https://www.eia.gov/petroleum/supply/weekly/","Energi"),
         ("Avlingsestimater","Produksjons- og lagerrevisjoner","USDA WASDE","https://www.usda.gov/oce/commodity-markets/wasde","Landbruk"),
@@ -449,7 +464,13 @@ elif tab=="Datadrivere":
         ("Akvakulturproduksjon","Biomasse, slaktevolum og biologisk risiko","Fiskeridirektoratet","https://www.fiskeridir.no/Akvakultur/Tall-og-analyse","Sjømat"),
     ]
     tabledata=pd.DataFrame(sources,columns=["Mulig signal","Hvorfor","Kilde","Lenke","Relevant for"])
-    st.dataframe(tabledata,hide_index=True,use_container_width=True,column_config={"Lenke":st.column_config.LinkColumn("Kilde",display_text="Åpne")})
+    st.dataframe(tabledata,hide_index=True,width="stretch",column_config={"Lenke":st.column_config.LinkColumn("Kilde",display_text="Åpne")})
+    st.markdown("**Hvordan teste nye kjøpssignaler?**")
+    with st.container(border=True):
+        st.write("**Resultat og guiding** – sammenlign publisert resultat med forventningene før rapporten; mål kursreaksjon og senere 5/21/63d avkastning.")
+        st.write("**Innsidekjøp og shortendringer** – test nettoendring relativt til egen historikk og likviditet. Endringer alene er ikke entydige kjøps- eller salgssignaler.")
+        st.write("**Sektor- og makrodata** – test avvik fra sesongmønster og forventning, f.eks. laksepris mot sjømataksjer og olje-/gassbalanser mot energiaksjer.")
+        st.write("**Felles kvalitetskrav** – bruk publiseringsdato, sammenlign mot marked/teknisk basisstrategi, inkluder kostnader og test på et eget senere tidsvindu.")
     st.caption("Listen over er en utviklingskø, ikke live-integrerte signaler. Kontroller datalisens og dokumenter om endringene faktisk har prediktiv verdi.")
 elif tab=="Vær og lag":
     st.subheader("Vær i representative produksjonsområder")
@@ -501,6 +522,145 @@ elif tab=="Vær og lag":
         st.caption("5-dagers råvareavkastning mot påfølgende 5-dagers aksjeavkastning ved ulike forsinkelser. Ikke justert for markedsbeta, valuta, sikring eller andre årsaker. Se om korrelasjonen holder i senere del av perioden.")
     else: st.info("Hent råvaren og relevante aksjer for å undersøke prisforsinkelser.")
     st.caption("Én valgt geografisk proxy er ikke produksjonsvektet og dekker ikke avlingsfaser eller sikringsavtaler. Værmodulen påvirker derfor ikke kjøp/salg før historiske prognoser og produksjonsdata er validert.")
+elif tab=="Porteføljebygger":
+    st.subheader("Bygg foreslått portefølje")
+    st.caption("Kombinerer tekniske kjøpskandidater med validerte modellestimater for positiv NOK-avkastning og historisk risiko. Ingen ordre sendes.")
+    if "quotes" not in snap:
+        st.warning("Oppdater skannen for å hente ujusterte sluttkurser til porteføljebyggeren.")
+    else:
+        with st.container(border=True):
+            st.markdown("**Investeringsramme**")
+            a,b,c=st.columns([1.45,1,1])
+            capital=a.number_input("Investeringsbeløp (NOK)",min_value=100,max_value=10000000,value=25000,step=1000,key="builder_capital",help="Inkluderer estimert kurtasje og eventuell kontantreserve.")
+            max_positions=b.slider("Maks antall kjøp",1,15,5,key="builder_k")
+            reserve=c.slider("Kontantreserve (%)",0,100,10,key="builder_reserve")
+            a,b,c=st.columns([1.15,1.15,1])
+            eligible_markets=[m for m in MARKETS if m!="Råvarer" and m in rank.Marked.unique()]
+            chosen_markets=a.multiselect("Markeder",eligible_markets,default=eligible_markets,key="builder_markets")
+            max_risk=b.selectbox("Høyeste historiske risiko",list(range(4)),index=2,format_func=lambda v:LABELS[v],key="builder_risk")
+            sector_cap=c.slider("Maks kjøp per sektor",1,15,2,key="builder_sector")
+            horizons=st.multiselect("Ønskede tidshorisonter",HORIZONS,default=HORIZONS,key="builder_horizons")
+            a,b=st.columns(2)
+            risk_weight=a.slider("Risikofradrag i rangering (maks pp)",0,50,20,key="builder_penalty",help="Høyere verdi prioriterer lavere historisk risiko. Endrer ikke estimert sannsynlighet.")
+            min_prob=b.slider("Min. modellestimert P(positiv avkastning) (%)",50,90,50,key="builder_minprob")
+            st.markdown("**Posisjonsvekting**")
+            a,b=st.columns([1,1])
+            weight_exponent=a.selectbox("Vektingsmetode",[0,1,2,3],index=2,format_func=lambda x:{
+                0:"Lik vekting",1:"Risikokorrigert · proporsjonal",2:"Risikokorrigert · moderat forskjell",3:"Risikokorrigert · større forskjell"
+            }[x],key="builder_weight_exponent",help="Høyere styrke gir de best rangerte posisjonene større målvekter. Lik vekting gir samme budsjett per posisjon.")
+            max_position_pct=b.slider("Maks vekt per posisjon (%)",5,100,30,key="builder_position_cap",help="Maksimalt kjøpsbudsjett per posisjon som andel av total kapital, inklusive estimerte kostnader.")
+            with st.expander("Handelskostnader"):
+                a,b=st.columns(2)
+                fee=a.number_input("Kurtasje per kjøp (NOK)",min_value=0.,max_value=10000.,value=29.,step=5.,key="builder_fee")
+                bps=b.number_input("Spread og valutakostnad (bps)",min_value=0.,max_value=1000.,value=15.,step=5.,key="builder_bps")
+                st.caption("Juster etter meglerens priser. 100 bps = 1 %. Skatt og eventuelle andre avgifter er ikke inkludert.")
+        if st.button("Beregn oppside og bygg portefølje",type="primary",width="stretch"):
+            progress=st.progress(0,text="Trener og validerer modellene på historiske NOK-kurser …")
+            with st.spinner("Tester 5, 21 og 63 handelsdager for kjøpskandidatene …"):
+                try:
+                    st.session_state.builder_model=evaluate_candidates(rank,risk,p,progress.progress)
+                except Exception as e:
+                    st.error(f"Modellberegning mislyktes: {e}")
+            progress.empty()
+        if "builder_model" not in st.session_state:
+            st.info("Beregn modellene én gang etter hver skann. Velg helst 5–10 års kurshistorikk. Endre deretter kapital og filtre uten å trene modellene på nytt.")
+            st.stop()
+        estimates,model_errors=st.session_state.builder_model
+        st.caption(f"Modeller med bedre historisk Brier-score enn basisraten: {sum(len(v) for v in estimates.values())} · av {len(estimates)*3} mulige kandidathorisonter. Ingen garanti for prognosekvalitet.")
+        proposal=build_proposal(rank,risk,p,snap["quotes"],capital,max_positions,reserve,max_risk,fee,bps,sector_cap,horizons,chosen_markets,estimates=estimates,model_errors=model_errors,risk_weight=risk_weight/100,min_probability=min_prob/100,max_position_pct=max_position_pct,weight_exponent=weight_exponent)
+        trades=proposal["trades"]
+        a,b,c,d=st.columns(4)
+        a.metric("Kjøpsforslag",len(trades))
+        b.metric("Investert",nok_text(proposal["invested"]))
+        c.metric("Est. kjøpskostnad",nok_text(proposal["costs"]))
+        d.metric("Kontanter igjen",nok_text(proposal["cash"]))
+        st.progress(proposal["invested"]/proposal["capital"],text=f'{proposal["invested"]/proposal["capital"]:.1%} foreslått investert av {nok_text(capital)}')
+        if trades.empty:
+            st.info("Ingen kandidater tilfredsstiller gjeldende filtre og budsjett. Du kan endre beløp, antall posisjoner, markeder eller risikofilter. Kapitalen forblir uinvestert.")
+        else:
+            st.subheader("Foreslåtte handler")
+            weights_chart=trades[["Ticker","Målvekt","Vekt"]].sort_values("Vekt",ascending=False)
+            order=weights_chart.Ticker.tolist()
+            weights_chart=weights_chart.melt(id_vars="Ticker",var_name="Serie",value_name="Andel")
+            weight_viz=alt.Chart(weights_chart).mark_bar(cornerRadiusEnd=3).encode(
+                y=alt.Y("Ticker:N",sort=order,title=None),
+                yOffset="Serie:N",
+                x=alt.X("Andel:Q",title="Andel av total investeringskapital",axis=alt.Axis(format=".0%")),
+                color=alt.Color("Serie:N",scale=alt.Scale(domain=["Målvekt","Vekt"],range=["#a9c0d3","#087f83"]),legend=alt.Legend(title=None)),
+                tooltip=["Ticker","Serie",alt.Tooltip("Andel:Q",format=".1%")]
+            ).properties(height=max(140,36*len(trades)))
+            st.altair_chart(weight_viz,width="stretch")
+            st.caption("Målvekt = foreslått budsjettandel inkl. estimerte kjøpskostnader. Vekt = estimert aksjeverdi etter avrunding til hele enheter, før faktisk utførelse. Begge måles mot total investeringskapital.")
+            if len(trades)<max_positions:
+                st.info("Færre kvalifiserte kjøp enn ønsket. Ubrukt kapital holdes i kontanter fremfor å øke størrelsen på gjenværende posisjoner.")
+            def color_horizon(v):
+                colors={HORIZONS[0]:("#e5edf9","#315d98"),HORIZONS[1]:("#e9e8f9","#5946a1"),HORIZONS[2]:("#dff4eb","#12664f")}
+                bg,fg=colors[v]; return f"background-color:{bg};color:{fg};font-weight:650"
+            def color_risk(v):
+                bg,fg=RISK_COLORS[LABELS.index(v)]; return f"background-color:{bg};color:{fg};font-weight:650"
+            display=trades[["Ticker","Navn","Tidshorisont","Oppside P","Risiko","Risikokorrigert rang","Antall","Referansekurs NOK","Beløp NOK","Kostnad NOK","Målvekt","Vekt","Stress NOK","Kursdato"]].copy()
+            display["Målvekt"]=display["Målvekt"]*100
+            display["Vekt"]=display["Vekt"]*100
+            display["Oppside P"]=display["Oppside P"]*100
+            display["Risikokorrigert rang"]=display["Risikokorrigert rang"]*100
+            st.dataframe(display.style.map(color_horizon,subset=["Tidshorisont"]).map(color_risk,subset=["Risiko"]),hide_index=True,width="stretch",column_config={
+                "Beløp NOK":st.column_config.NumberColumn("Kjøpsbeløp (kr)",format="%.2f"),
+                "Kostnad NOK":st.column_config.NumberColumn("Est. kostnad (kr)",format="%.2f"),
+                "Referansekurs NOK":st.column_config.NumberColumn("Ref. kurs (kr)",format="%.2f"),
+                "Målvekt":st.column_config.NumberColumn("Målvekt (%)",format="%.1f"),
+                "Vekt":st.column_config.NumberColumn("Estimert vekt (%)",format="%.1f"),
+                "Stress NOK":st.column_config.NumberColumn("Historisk scenario (kr)",format="%.0f"),
+                "Oppside P":st.column_config.NumberColumn("P(oppgang) (%)",format="%.1f"),
+                "Risikokorrigert rang":st.column_config.NumberColumn("Rangscore",format="%.1f"),
+            })
+            st.caption("Helt antall enheter, beregnet fra siste ujusterte sluttkurs omregnet til NOK. Kurs, valutakurs, kurtasje og faktisk utførelse kan avvike. P(oppgang) gjelder positiv NOK-avkastning før kostnader i valgt horisont; rangscore er ikke sannsynlighet. Hver posisjons scenario er historisk 10-persentil for valgt horisont, ikke porteføljens samlede risiko eller maksimalt tap.")
+            a,b=st.columns([1,1])
+            with a:
+                st.markdown("**Kapital etter tidshorisont**")
+                distribution=trades.groupby("Tidshorisont",sort=False)["Beløp NOK"].sum().reindex(HORIZONS,fill_value=0)
+                for h,amount in distribution.items():
+                    st.progress(float(amount/proposal["capital"]),text=f"{h}: {nok_text(amount)}")
+            with b:
+                st.markdown("**Porteføljens eksponering**")
+                exposure=trades.groupby("Risiko")["Beløp NOK"].sum().reindex(LABELS,fill_value=0).reset_index()
+                bars=alt.Chart(exposure).mark_bar(cornerRadiusEnd=4).encode(y=alt.Y("Risiko:N",sort=LABELS,title=None),x=alt.X("Beløp NOK:Q",title="Investert (NOK)"),color=alt.Color("Risiko:N",scale=alt.Scale(domain=LABELS,range=["#159b87","#c8a13d","#e0843d","#c25770"]),legend=None),tooltip=["Risiko",alt.Tooltip("Beløp NOK:Q",format=",.0f")]).properties(height=220)
+                st.altair_chart(bars,width="stretch")
+            st.markdown("**Sektorer**")
+            sectors=trades.groupby("Sektor")["Beløp NOK"].sum().sort_values(ascending=False)
+            st.bar_chart(sectors)
+            st.subheader("Begrunnelse og risikovurdering per handel")
+            for _,r in trades.iterrows():
+                with st.expander(f"{r.Ticker} · {r.Navn} · {r.Tidshorisont.split(' · ')[0]}"):
+                    a,b,c,d=st.columns(4)
+                    a.metric("Kjøpsbeløp",nok_text(r["Beløp NOK"]))
+                    b.metric("Modellestimert P(oppgang)",fmt(r["Oppside P"]))
+                    c.metric("Historisk horisontscenario",f'{r["Stress NOK"]:+,.0f} kr')
+                    d.metric("Estimert porteføljevekt",f'{r["Vekt"]:.1%}')
+                    st.caption(f'Målvekt {r["Målvekt"]:.1%} · budsjett {nok_text(r["Målbudsjett NOK"])} inkl. estimerte kostnader')
+                    st.caption(f'Brier: {r["Brier"]:.4f} vs. referanse {r["Brier referanse"]:.4f} · {int(r["Testobservasjoner"])} testobservasjoner')
+                    risk_badge(r.Risikograd,r.Risiko)
+                    st.write("**Horisontgrunnlag:** "+r.Begrunnelse)
+                    st.write("**Risikomomenter:** "+r.Risikoindikatorer)
+                    risk_panel(r.Ticker,r["Beløp NOK"])
+                    st.button("Åpne full instrumentanalyse",key="builder_detail_"+r.Ticker,on_click=choose_instrument,args=(r.Ticker,))
+            export=trades.copy()
+            export["Syntetiske data"]=is_demo
+            export["Skannet UTC"]=snap["time"]
+            export["Kapital NOK"]=capital
+            export["Maks posisjonsvekt (%)"]=max_position_pct
+            export["Vektingsstyrke"]=weight_exponent
+            export["Risikofradrag (pp)"]=risk_weight
+            export["Kontanter igjen NOK"]=proposal["cash"]
+            st.download_button("Eksporter foreslått portefølje (CSV)",export.to_csv(index=False).encode("utf-8-sig"),"foreslatt_portefolje_DEMO.csv" if is_demo else "foreslatt_portefolje.csv","text/csv")
+        if len(proposal["excluded"]):
+            with st.expander(f'Utelatte kjøpskandidater ({len(proposal["excluded"])})'):
+                table(proposal["excluded"])
+        with st.expander("Slik velges kjøp, vekting og tidshorisont"):
+            st.write("Utvalget starter med tekniske kjøpskandidater. For hver testes logistisk regresjon på historiske NOK-kurser, med separat walk-forward for 5, 21 og 63 handelsdager. Kun estimater med lavere Brier-score enn historisk basisrate brukes. Kandidater rangeres etter beste tillatte horisonts risikokorrigerte rangscore, deretter teknisk score. Kun fersk kurs, NOK-risiko og kjente handelbare instrumenter inkluderes. Kjøpsbudsjett fordeles proporsjonalt etter max(0,01, rangscore) opphøyd i valgt vektingsstyrke (0 = lik vekting, 1–3 = økende forskjeller). Ingen posisjon kan bruke mer enn maksimalvekten av total kapital. En begrenset posisjon gir overskuddsbudsjett til andre opp til deres maksvekt. Dersom færre kandidater kvalifiserer, reduseres investeringsrammen proporsjonalt. Brøkdeler kjøpes ikke, og sektor-/risikogrenser, gebyrer og prisen kan etterlate mer kontantbeholdning enn valgt reserve.")
+            st.write("**Kort:** 5 handelsdager. **Mellomlang:** 21 handelsdager. **Lang:** 63 handelsdager. Rangscore = P(oppgang) − valgt risikofradrag × gjennomsnittet av risikograd/3 og historisk horisonttap ved 10-persentil (tap/30 %, avgrenset til 0–1). Dette er en justerbar heuristikk, ikke forventet avkastning.")
+            st.caption("Taggene angir modellens estimerings- og oppfølgingsvindu, ikke testede optimale holdetider. Modell- og horisontvalg kan gi seleksjonsbias, og overlappende testobservasjoner er ikke uavhengige. Positiv avkastningssannsynlighet sier ikke noe om forventet gevinststørrelse. De betyr ikke at instrumentet må selges ved utløp. Regnskap, likviditetsrisiko, valutarisiko og personlige forhold kan endre vurderingen. Kontroller markedsplassens lotstørrelser og meglerens produktutvalg. Ingen avkastningsgaranti.")
+        st.caption("Forskningsforslag, ikke en personlig egnethetsvurdering. Jeg er ikke finansiell rådgiver.")
+
 elif tab=="Portefølje":
     st.subheader("Historisk papirsimulering i NOK")
     st.caption("Månedsvis rebalansering, beslutning ved sluttkurs og simulert utførelse ved neste felles sluttkurs. Ingen giring eller short. Futures utelatt. Brøkdeler av aksjer antas mulig.")
