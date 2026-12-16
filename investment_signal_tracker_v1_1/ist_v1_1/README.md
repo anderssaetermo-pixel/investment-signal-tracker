@@ -1,4 +1,4 @@
-# Investment Signal Tracker 4.10
+# Investment Signal Tracker 4.11
 
 Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt OpenAI-API. Kursene oppdateres på forespørsel og caches i én time.
 
@@ -147,3 +147,7 @@ RS63-SMA200-v1 er en separat eksperimentell trendregel for Oslo, USA, London og 
 - Ingen automatisk handel. Regelutfall er ikke kalibrerte sannsynligheter. Porteføljebyggerens modellkrav og den eldre tekniske markedsoversikten er separate.
 
 Simuleringen fordeler kapitalen likt mellom aksjer med full testdekning. Hver andel veksler mellom kontanter og aksje fra neste sluttkurs. Kostnad per side er 30 basispunkter som standard. Testen tillater brøkdeler. Den viser også doble kostnader og en daglig likt vektet bruttoreferanse med samme aksjeandel ved forrige sluttkurs. Rangeringen bruker alle tilgjengelige kvalifiserte serier på beslutningsdatoen. Utvalg av komplette testserier er kjent først i ettertid og innebærer seleksjonsskjevhet. Ingen påstand om meravkastning.
+
+## 4.11 – tomme modellforslag og papirportefølje
+
+Porteføljebygger viser årsakene til avslag ved tomt modellforslag for valgte markeder og horisonter. Modellkravene er uendret. Valget Trend · papirportefølje (Oslo) bruker RS63-SMA200-v1 uten eksisterende beholdning, rangerer på 63-dagers utvikling og begrenser risiko og sektorer. Lik budsjettramme per plass med tak og hele aksjer inklusive kjøpskostnader. Overflødig kapital blir kontanter. Papirforslaget kan lagres eksplisitt. Historikken for hele signaluniverset gjelder ikke dette avgrensede utvalget.

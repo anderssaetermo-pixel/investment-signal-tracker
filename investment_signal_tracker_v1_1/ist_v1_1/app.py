@@ -52,7 +52,7 @@ h1,h2,h3{letter-spacing:-.025em;color:#102d43}
 .ist-card-name{font-size:1rem;font-weight:700;color:#17364b}
 @media(max-width:700px){[data-testid="stMainBlockContainer"]{padding-left:1rem;padding-right:1rem}.block-container{padding-top:1rem}.ist-hero{padding:17px}.ist-hero h1{font-size:1.55rem}[data-testid="stMetricValue"]{font-size:1.35rem}}
 </style>""",unsafe_allow_html=True)
-st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">INVESTMENT RESEARCH · v4.10</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · signaler, risiko og portefølje</p></div>""",unsafe_allow_html=True)
+st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">INVESTMENT RESEARCH · v4.11</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · signaler, risiko og portefølje</p></div>""",unsafe_allow_html=True)
 MACROS={"OSEBX.OL":"Oslo Børs (OSEBX)","DX-Y.NYB":"USD-indeks","USDNOK=X":"USD/NOK","^VIX":"VIX","^TNX":"USA 10-årsrente (indeks)","BZ=F":"Brent-olje"}
 MARKETS=["Oslo Børs","USA","Europa","Asia","Råvarer","ETF"]
 RISK_COLORS=[("#e3f4ef","#0a6d5d"),("#fff5d9","#926000"),("#ffe8d7","#a94614"),("#fbe1e7","#a52544")]
@@ -596,7 +596,13 @@ elif tab=="Vær og lag":
     st.caption("Én valgt geografisk proxy er ikke produksjonsvektet og dekker ikke avlingsfaser eller sikringsavtaler. Værmodulen påvirker derfor ikke kjøp/salg før historiske prognoser og produksjonsdata er validert.")
 elif tab=="Porteføljebygger":
     st.subheader("Bygg foreslått portefølje")
-    st.caption("Kombinerer tekniske kjøpskandidater med eksperimentelle modellestimater for positiv NOK-avkastning og historisk risiko. Ingen ordre sendes.")
+    from paper_builder import explain, show_paper
+    mode=st.radio("Metode",["Modell med usikkerhetsfilter","Trend · papirportefølje (Oslo)"],horizontal=True)
+    is_paper=mode.startswith("Trend")
+    if st.session_state.get("signal_refresh_failed",False) or snap["symbols"]!=symbols:
+        st.warning("Oppdater kursene for valgt marked før du bygger porteføljen.")
+        st.stop()
+    if not is_paper: st.caption("Kombinerer tekniske kjøpskandidater med eksperimentelle modellestimater for positiv NOK-avkastning og historisk risiko. Ingen ordre sendes.")
     if "quotes" not in snap:
         st.warning("Oppdater skannen for å hente ujusterte sluttkurser til porteføljebyggeren.")
     else:
@@ -611,15 +617,20 @@ elif tab=="Porteføljebygger":
             chosen_markets=a.multiselect("Markeder",eligible_markets,default=eligible_markets,key="builder_markets")
             max_risk=b.selectbox("Høyeste historiske risiko",list(range(4)),index=2,format_func=lambda v:LABELS[v],key="builder_risk")
             sector_cap=c.slider("Maks kjøp per sektor",1,15,2,key="builder_sector")
-            horizons=st.multiselect("Ønskede tidshorisonter",HORIZONS,default=HORIZONS,key="builder_horizons")
-            a,b=st.columns(2)
-            risk_weight=a.slider("Risikofradrag i rangering (maks pp)",0,50,20,key="builder_penalty",help="Høyere verdi prioriterer lavere historisk risiko. Endrer ikke estimert sannsynlighet.")
-            min_prob=b.slider("Min. modellestimert P(positiv avkastning) (%)",50,90,50,key="builder_minprob")
-            st.markdown("**Posisjonsvekting**")
-            a,b=st.columns([1,1])
-            weight_exponent=a.selectbox("Vektingsmetode",[0,1,2,3],index=2,format_func=lambda x:{
-                0:"Lik vekting",1:"Risikokorrigert · proporsjonal",2:"Risikokorrigert · moderat forskjell",3:"Risikokorrigert · større forskjell"
-            }[x],key="builder_weight_exponent",help="Høyere styrke gir de best rangerte posisjonene større målvekter. Lik vekting gir samme budsjett per posisjon.")
+            if is_paper:
+                horizons,risk_weight,min_prob,weight_exponent=[],0,50,0
+                st.caption("Kun Oslo Børs. Lik vekting og oppfølging til salgssignal.")
+                a,b=st.columns(2)
+            else:
+                horizons=st.multiselect("Ønskede tidshorisonter",HORIZONS,default=HORIZONS,key="builder_horizons")
+                a,b=st.columns(2)
+                risk_weight=a.slider("Risikofradrag i rangering (maks pp)",0,50,20,key="builder_penalty",help="Høyere verdi prioriterer lavere historisk risiko. Endrer ikke estimert sannsynlighet.")
+                min_prob=b.slider("Min. modellestimert P(positiv avkastning) (%)",50,90,50,key="builder_minprob")
+                st.markdown("**Posisjonsvekting**")
+                a,b=st.columns([1,1])
+                weight_exponent=a.selectbox("Vektingsmetode",[0,1,2,3],index=2,format_func=lambda x:{
+                    0:"Lik vekting",1:"Risikokorrigert · proporsjonal",2:"Risikokorrigert · moderat forskjell",3:"Risikokorrigert · større forskjell"
+                }[x],key="builder_weight_exponent",help="Høyere styrke gir de best rangerte posisjonene større målvekter. Lik vekting gir samme budsjett per posisjon.")
             max_position_pct=b.slider("Maks vekt per posisjon (%)",5,100,30,key="builder_position_cap",help="Maksimalt kjøpsbudsjett per posisjon som andel av total kapital, inklusive estimerte kostnader.")
             with st.expander("Handelskostnader"):
                 a,b=st.columns(2)
@@ -627,10 +638,14 @@ elif tab=="Porteføljebygger":
                 bps=b.number_input("Spread og valutakostnad (bps)",min_value=0.,max_value=1000.,value=15.,step=5.,key="builder_bps")
                 commission_bps=st.number_input("Prosentkurtasje (bps)",0.,1000.,0.,key="builder_commission_bps")
                 st.caption("Høyeste av minimum og prosentkurtasje brukes. Juster etter meglerens priser. 100 bps = 1 %. Skatt og eventuelle andre avgifter er ikke inkludert.")
-        st.session_state.research_settings=dict(max_positions=max_positions,cash_pct=reserve,max_risk=max_risk,
+        settings=dict(max_positions=max_positions,cash_pct=reserve,max_risk=max_risk,
             commission=fee,commission_bps=commission_bps,spread_bps=bps,sectors_limit=sector_cap,
             horizons=horizons,risk_weight=risk_weight/100,min_probability=min_prob/100,
             max_position_pct=max_position_pct,weight_exponent=weight_exponent)
+        if is_paper:
+            show_paper(snap,capital,chosen_markets,settings)
+            st.stop()
+        st.session_state.research_settings=settings
         st.session_state.research_capital=capital
         if snap.get("unadjusted"):
             st.warning("Ujusterte serier utelates fra modellutvalget. Kontroller datadekningen.")
@@ -671,7 +686,23 @@ elif tab=="Porteføljebygger":
         d.metric("Kontanter igjen",nok_text(proposal["cash"]))
         st.progress(proposal["invested"]/proposal["capital"],text=f'{proposal["invested"]/proposal["capital"]:.1%} foreslått investert av {nok_text(capital)}')
         if trades.empty:
-            st.info("Ingen kandidater tilfredsstiller gjeldende filtre og budsjett. Du kan endre beløp, antall posisjoner, markeder eller risikofilter. Kapitalen forblir uinvestert.")
+            n,attempts,passed,counts=explain(eligible_rank,chosen_markets,horizons,st.session_state.get("model_audit",[]))
+            st.subheader("Hvorfor ble det ingen forslag?")
+            if not chosen_markets or not horizons:
+                st.info("Velg minst ett marked og én tidshorisont.")
+            elif not n:
+                st.info("Ingen tekniske kandidater med justerte kurser i valgte markeder.")
+            elif not attempts:
+                st.info("Ingen gjennomførte modellforsøk. Se datadekning og utelatte kandidater.")
+            elif not passed:
+                st.info(f"Ingen av {n} tekniske kandidater besto modellkravene for valgte horisonter. Høyere beløp eller risikogrense løser ikke dette.")
+            else:
+                st.info(f"{passed} av {n} kandidater besto modellkravene. Kontroller sannsynlighetsgrense, risiko og budsjett under utelatte kandidater.")
+            if counts:
+                st.write(f"Fordeling av {attempts} modellforsøk for valgte markeder og horisonter")
+                st.dataframe(pd.DataFrame(counts.most_common(),columns=["Resultat","Antall"]),hide_index=True)
+            if "Oslo Børs" in chosen_markets:
+                st.caption("Vil du følge tekniske kandidater uten modellgodkjenning? Velg Trend · papirportefølje (Oslo) under Metode øverst. Det endrer ikke modellkravene.")
         else:
             st.subheader("Foreslåtte handler")
             show_risk(p,trades)
@@ -859,4 +890,4 @@ elif tab=="Papirlogg":
             except Exception as e: st.error(f"Kunne ikke lese journal: {e}")
         st.caption("Utfallet måles fra neste tilgjengelige dagslutt etter registrering, i lokal valuta og før kostnader. Ikke porteføljeavkastning; bruk historikk og valutadata i porteføljefanen. Journalen lagres hos deg som fil, ikke i en skybasert database.")
 st.divider()
-st.caption("Investment Signal Tracker 4.10 · Analyse ved forespurt oppdatering, ikke bakgrunnsskanning · Ingen betalt AI-API · Kilder kan være forsinket eller utilgjengelige.")
+st.caption("Investment Signal Tracker 4.11 · Analyse ved forespurt oppdatering, ikke bakgrunnsskanning · Ingen betalt AI-API · Kilder kan være forsinket eller utilgjengelige.")
