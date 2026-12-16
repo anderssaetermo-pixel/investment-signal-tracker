@@ -52,7 +52,7 @@ h1,h2,h3{letter-spacing:-.025em;color:#102d43}
 .ist-card-name{font-size:1rem;font-weight:700;color:#17364b}
 @media(max-width:700px){[data-testid="stMainBlockContainer"]{padding-left:1rem;padding-right:1rem}.block-container{padding-top:1rem}.ist-hero{padding:17px}.ist-hero h1{font-size:1.55rem}[data-testid="stMetricValue"]{font-size:1.35rem}}
 </style>""",unsafe_allow_html=True)
-st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">INVESTMENT RESEARCH · v4.9</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · signaler, risiko og portefølje</p></div>""",unsafe_allow_html=True)
+st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">INVESTMENT RESEARCH · v4.10</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · signaler, risiko og portefølje</p></div>""",unsafe_allow_html=True)
 MACROS={"OSEBX.OL":"Oslo Børs (OSEBX)","DX-Y.NYB":"USD-indeks","USDNOK=X":"USD/NOK","^VIX":"VIX","^TNX":"USA 10-årsrente (indeks)","BZ=F":"Brent-olje"}
 MARKETS=["Oslo Børs","USA","Europa","Asia","Råvarer","ETF"]
 RISK_COLORS=[("#e3f4ef","#0a6d5d"),("#fff5d9","#926000"),("#ffe8d7","#a94614"),("#fbe1e7","#a52544")]
@@ -180,17 +180,17 @@ def demo_prices(symbols):
     volume=pd.DataFrame({sym:rng.integers(10000,200000,len(idx)) for sym in symbols},index=idx)
     return prices,volume,prices.copy()
 
-PAGES=["Markedsoversikt","Oslo Børs","Porteføljebygger","Min portefølje","Nyheter","Værradar","Instrument","Risiko","Selskaper","Datadrivere","Vær og lag","Portefølje","Modellkontroll","Papirlogg"]
+PAGES=["Markedsoversikt","Kjøp og salg","Oslo Børs","Porteføljebygger","Min portefølje","Nyheter","Værradar","Instrument","Risiko","Selskaper","Datadrivere","Vær og lag","Portefølje","Modellkontroll","Papirlogg"]
 PAGE_NAMES={"Portefølje":"Historisk simulering","Nyheter":"Nyheter og hendelser","Vær og lag":"Historisk vær- og laganalyse"}
 STANDALONE={"Min portefølje","Nyheter","Værradar"}
 if st.session_state.get("page") not in PAGES: st.session_state.page="Markedsoversikt"
 tab=st.session_state.page
 with st.sidebar:
     st.markdown("#### Arbeidsflate")
-    for page in PAGES[:6]:
+    for page in PAGES[:7]:
         st.button(PAGE_NAMES.get(page,page),key=f"nav_{page}",type="primary" if tab==page else "tertiary",on_click=open_page,args=(page,),width="stretch")
-    with st.expander("Avansert analyse",expanded=tab in PAGES[6:]):
-        for page in PAGES[6:]:
+    with st.expander("Avansert analyse",expanded=tab in PAGES[7:]):
+        for page in PAGES[7:]:
             st.button(PAGE_NAMES.get(page,page),key=f"nav_{page}",type="primary" if tab==page else "tertiary",on_click=open_page,args=(page,),width="stretch")
     st.divider()
     st.markdown("#### Markedsskanner")
@@ -224,6 +224,7 @@ if tab in ("Markedsoversikt","Oslo Børs") or st.session_state.get("market_snaps
     main3.button("Bygg portefølje",width="stretch",on_click=open_builder)
 if "market_snapshot" not in st.session_state or (st.session_state.market_snapshot is not None and not {"risk","volumes","unadjusted"}.issubset(st.session_state.market_snapshot)): st.session_state.market_snapshot=None
 if refresh or demo:
+    st.session_state.signal_refresh_failed=True
     if not symbols: st.error("Velg minst ett marked eller ticker.")
     else:
         currencies={ASSETS[s][2] for s in symbols if s in ASSETS}
@@ -240,6 +241,7 @@ if refresh or demo:
                 if ranked.empty: raise ValueError("Ingen instrumenter hadde nok fersk historikk.")
                 ranked,risk=enrich(p,volumes,ranked,quoted)
                 st.session_state.market_snapshot={"prices":p,"volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
+                st.session_state.signal_refresh_failed=False
                 st.session_state.fundamentals={}
                 st.session_state.pop("builder_model",None)
                 st.session_state.pop("replay_result",None)
@@ -248,7 +250,7 @@ if refresh or demo:
             st.error(f"Oppdatering mislyktes: {e}. Eventuell tidligere analyse er beholdt.")
 snap=st.session_state.market_snapshot
 if snap is None:
-    st.subheader("Markedsoversikt")
+    st.subheader("Kjøp og salg" if tab=="Kjøp og salg" else "Markedsoversikt")
     a,b,c=st.columns(3)
     a.metric("Instrumenter i universet",len(ASSETS)); b.metric("Oslo-noterte aksjer",sum(x[1]=="Oslo Børs" for x in ASSETS.values())); c.metric("Valgt univers",len(symbols))
     st.write("Skann valgte markeder for kandidater, risikoprofil og vektet porteføljeforslag.")
@@ -268,6 +270,15 @@ st.caption(f"Oppdatert {snap['time']} UTC · {len(rank)}/{len(snap['symbols'])} 
 if len(rank)<len(snap["symbols"])*.85:
     st.warning(f"Ufullstendig datadekning ({len(rank)}/{len(snap['symbols'])}). Yahoo kan begrense antall forespørsler. Ikke tolk listen som full markedsskanning; prøv senere eller velg ett mindre utvalg.")
 if symbols!=snap["symbols"]: st.info("Markedsvalget er endret; skann igjen for å bruke det nye utvalget.")
+if tab=="Kjøp og salg":
+    from signal_ui import show_signals
+    if st.session_state.get("signal_refresh_failed",False):
+        st.warning("Forrige skanning mislyktes. Oppdater kursene før du bruker signalene.")
+    elif symbols==snap["symbols"]:
+        show_signals(snap)
+    st.stop()
+if tab in ("Markedsoversikt","Oslo Børs"):
+    st.button("Se kjøps- og salgssignaler",on_click=open_page,args=("Kjøp og salg",))
 c1,c2,c3,c4=st.columns(4)
 c1.metric("Analysert",len(rank)); c2.metric("Kjøpskandidater",int(rank.Signal.eq("Kjøpskandidat").sum())); c3.metric("Avvent",int(rank.Signal.eq("Avvent").sum())); c4.metric("Høy / svært høy risiko",int(rank.Risikograd.ge(2).sum()))
 st.caption("Signalscore er ikke gevinstsannsynlighet. Historisk risiko er ikke maksimalt mulig tap.")
@@ -848,4 +859,4 @@ elif tab=="Papirlogg":
             except Exception as e: st.error(f"Kunne ikke lese journal: {e}")
         st.caption("Utfallet måles fra neste tilgjengelige dagslutt etter registrering, i lokal valuta og før kostnader. Ikke porteføljeavkastning; bruk historikk og valutadata i porteføljefanen. Journalen lagres hos deg som fil, ikke i en skybasert database.")
 st.divider()
-st.caption("Investment Signal Tracker 4.9 · Analyse ved forespurt oppdatering, ikke bakgrunnsskanning · Ingen betalt AI-API · Kilder kan være forsinket eller utilgjengelige.")
+st.caption("Investment Signal Tracker 4.10 · Analyse ved forespurt oppdatering, ikke bakgrunnsskanning · Ingen betalt AI-API · Kilder kan være forsinket eller utilgjengelige.")

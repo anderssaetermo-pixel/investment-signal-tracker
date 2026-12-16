@@ -1,4 +1,4 @@
-# Investment Signal Tracker 4.9
+# Investment Signal Tracker 4.10
 
 Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt OpenAI-API. Kursene oppdateres på forespørsel og caches i én time.
 
@@ -134,3 +134,16 @@ Kjør eksempelvis `python market_audit.py USA prices.csv 2026-12-15 > audit.csv`
 Kontroll per 15. desember 2026 med opptil ti års Yahoo Finance-data og dagens utvalg ga 33, 31, 7, 3 og 5 brukbare serier i nevnte rekkefølge. 4 av 237 tester slo basisraten, ingen besto hele filteret. Blant 77 serier med nok data til ytre 21-dagerskontroll slo 10 kalibrerte og ingen opprinnelige modeller basisraten på de felles datoene. Nedlastingsfeil, overlappende utfall, felles markedseksponering og overlevelsesskjevhet begrenser tolkningen.
 
 Før 5.0 bør et fast univers og en forhåndsdefinert strategi følges prospektivt med alle forkastelser, tidsstemplede arkiver, kostnader og uendrede referanser. 6–12 måneder er et første kontrollpunkt, ikke tilstrekkelig bevis for langsiktige prognoser.
+
+## 4.10 – Kjøp og salg
+
+Skann markedet og velg Kjøp og salg. Bruk manuelle posisjoner eller velg en eksisterende portefølje via innlogging. Databasetilgangen på signalsiden er skrivebeskyttet. Signalfilen kan inneholde private beholdningsopplysninger. Oppbevar den privat.
+
+RS63-SMA200-v1 er en separat eksperimentell trendregel for Oslo, USA, London og Tokyo. Den krever 200 sammenhengende positive justerte kurser for minst fem aksjer og 60 % av utvalget i markedet. Aldersgrensen er fire kalenderdager og samme dags kurser utelates. OSEBX og SPY brukes som ekstra kalenderkontroll når de finnes. Lokal valuta. Datarapporteringsfeil, selskapshendelser og hull i markedskalenderen kan påvirke resultatene.
+
+- Kjøp ved positiv 63-dagers utvikling, rang i sterkeste tredel og kurs over SMA200, hvis ikke eid.
+- Selg ved kurs under SMA200 eller rang i svakeste tredel, hvis eid.
+- Ellers behold eide aksjer og avvent øvrige. Endring viser gårsdagens og dagens regel med samme beholdningsvalg.
+- Ingen automatisk handel. Regelutfall er ikke kalibrerte sannsynligheter. Porteføljebyggerens modellkrav og den eldre tekniske markedsoversikten er separate.
+
+Simuleringen fordeler kapitalen likt mellom aksjer med full testdekning. Hver andel veksler mellom kontanter og aksje fra neste sluttkurs. Kostnad per side er 30 basispunkter som standard. Testen tillater brøkdeler. Den viser også doble kostnader og en daglig likt vektet bruttoreferanse med samme aksjeandel ved forrige sluttkurs. Rangeringen bruker alle tilgjengelige kvalifiserte serier på beslutningsdatoen. Utvalg av komplette testserier er kjent først i ettertid og innebærer seleksjonsskjevhet. Ingen påstand om meravkastning.
