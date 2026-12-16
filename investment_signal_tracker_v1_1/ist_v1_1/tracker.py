@@ -179,7 +179,7 @@ def probability(p,h=21):
     bins=pd.DataFrame({"p":preds,"y":actual}); bins["bin"]=pd.cut(bins.p,[0,.2,.4,.6,.8,1],include_lowest=True)
     report=bins.groupby("bin",observed=True).agg(Estimert=("p","mean"),Observert=("y","mean"),Antall=("y","size")).reset_index(); report["bin"]=report["bin"].astype(str)
     from validation import diagnostics
-    return {**diagnostics(preds,actual,baseline,h,dates),"prob":latest,"brier":score,"baseline":base,"n":len(preds),"calibration":report,"better":score<base,"accuracy":float(np.mean((np.array(preds)>=.5)==np.array(actual)))}
+    return {**diagnostics(preds,actual,baseline,h,dates),"prob":latest,"base_rate":float(target.mean()),"brier":score,"baseline":base,"n":len(preds),"calibration":report,"better":score<base,"accuracy":float(np.mean((np.array(preds)>=.5)==np.array(actual)))}
 # Selected proxy locations; not production-weighted and no claim of country-wide coverage.
 REGIONS={"ZW=F":[("Kansas, USA",38.5,-98.0),("Nord-Frankrike",49.8,2.3)],"ZC=F":[("Iowa, USA",42.0,-93.5),("Mato Grosso, Brasil",-12.5,-55.5)],"ZS=F":[("Mato Grosso, Brasil",-12.5,-55.5),("Iowa, USA",42.0,-93.5)],"KC=F":[("Minas Gerais, Brasil",-21.4,-45.0),("Dak Lak, Vietnam",12.7,108.0)],"CC=F":[("Elfenbenskysten",6.6,-6.5),("Ghana",6.7,-1.6)],"SB=F":[("São Paulo, Brasil",-21.2,-48.0)],"NG=F":[("Chicago, USA",41.88,-87.63),("Houston, USA",29.76,-95.37)]}
 def lag_study(weather,close,field="precipitation_sum"):

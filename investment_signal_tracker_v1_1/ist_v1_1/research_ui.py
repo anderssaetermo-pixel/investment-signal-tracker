@@ -80,3 +80,44 @@ def show_replay(snap,rank):
     a.download_button("Kjøringslogg",json.dumps(manifest,ensure_ascii=False,indent=2,default=str),"revision.json")
     b.download_button("Verdier",curve.to_csv(),"kurver.csv")
     c.download_button("Handler",log.to_csv(index=False),"handler.csv")
+
+
+def show_forward(snap):
+    from forward import score_file
+    st.subheader("Følg opp lagrede Oslo-prognoser")
+    st.caption("Måler prognosen fra modellens kursdato til h økter senere, før kostnader. Kun utfall etter registreringsdato telles. Filene kan redigeres og er ikke uavhengig tidsstemplet.")
+    file=st.file_uploader("Prognosearkiv fra porteføljebyggeren",type="json",max_upload_size=1)
+    if file is None:
+        return
+    try:
+        frame=score_file(file.getvalue(),snap["prices"],snap.get("unadjusted",[]))
+    except (ValueError,TypeError,KeyError,IndexError,OverflowError,RecursionError):
+        st.error("Ugyldig prognosefil. Velg en uendret JSON-fil fra byggeren.")
+        return
+    if frame.empty:
+        st.info("Ingen prognoser i arkivet.")
+        return
+    if "Gevinst" in frame:
+        st.dataframe(frame.groupby(["Dager","Bestått"])["Gevinst"].agg(["count","mean"]).dropna())
+        st.caption("Positiv gjennomsnittlig Brier-gevinst betyr lavere feil enn den lagrede basisraten. Et enkelt arkiv er utilstrekkelig for validering.")
+    st.dataframe(frame)
+    st.download_button("Eksporter kontroll",frame.to_csv(index=False),"kontroll.csv")
+
+
+def show_study(snap,rank):
+    from forward import factor_study
+    with st.expander("Test teknisk rangering og markedsregimer"):
+        opts=sorted(set(rank.loc[rank.Marked.eq("Oslo Børs"),"Ticker"])-set(snap.get("unadjusted",[])))
+        selected=st.multiselect("Univers for faktortest",opts,default=[s for s in ["DNB.OL","EQNR.OL","MOWI.OL","KOG.OL","TOM.OL","STB.OL"] if s in opts])
+        st.caption("Hver 21. økt sammenlignes rangeringen med de neste 21 øktenes avkastning fra neste sluttkurs. IC er rangkorrelasjon. Differanse er beste femtedel minus hele utvalget før kostnader. Regimet måles mot OSEBX sitt 200-dagerssnitt. Utforskende og påvirket av dagens utvalg.")
+        if st.button("Beregn rangkorrelasjon"):
+            try:
+                rows=factor_study(snap["prices"],selected)
+            except ValueError as exc:
+                st.warning(str(exc))
+                return
+            if rows.empty:
+                st.warning("Ingen komplette perioder.")
+                return
+            st.dataframe(rows.groupby(["Faktor","Regime"]).agg(Perioder=("IC","size"),IC=("IC","mean"),Differanse=("Differanse","mean")))
+            st.download_button("Eksporter faktortest",rows.to_csv(index=False),"faktortest.csv")

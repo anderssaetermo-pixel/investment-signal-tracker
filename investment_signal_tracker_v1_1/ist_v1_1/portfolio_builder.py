@@ -49,6 +49,8 @@ def evaluate_candidates(rank, risk, prices, progress=None, audit=None):
                             approved=passes(model,family)
                             if audit is not None:
                                 audit.append(dict(Ticker=s, Dager=h, N=model["n"], BSS=model["skill"],
+                                                  Forecast=model["prob"],BaseRate=model["base_rate"],
+                                                  AsOf=str(nok.index[-1].date()),Tag=tag,
                                                   Nedre=model["interval"][0], Øvre=model["interval"][1],
                                                   Blokker=model["blocks"], Godkjent=approved, Tester=family))
                             if not model["better"]:

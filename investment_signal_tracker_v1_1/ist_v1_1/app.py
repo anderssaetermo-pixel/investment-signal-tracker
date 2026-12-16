@@ -1,5 +1,6 @@
 import datetime as dt
-from research_ui import show_replay, show_risk
+from research_ui import show_replay, show_risk, show_forward, show_study
+from forward import freeze
 from validation import passes
 import json
 import html
@@ -51,7 +52,7 @@ h1,h2,h3{letter-spacing:-.025em;color:#102d43}
 .ist-card-name{font-size:1rem;font-weight:700;color:#17364b}
 @media(max-width:700px){[data-testid="stMainBlockContainer"]{padding-left:1rem;padding-right:1rem}.block-container{padding-top:1rem}.ist-hero{padding:17px}.ist-hero h1{font-size:1.55rem}[data-testid="stMetricValue"]{font-size:1.35rem}}
 </style>""",unsafe_allow_html=True)
-st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">INVESTMENT RESEARCH · v4.4</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · signaler, risiko og portefølje</p></div>""",unsafe_allow_html=True)
+st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">INVESTMENT RESEARCH · v4.5</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · signaler, risiko og portefølje</p></div>""",unsafe_allow_html=True)
 MACROS={"OSEBX.OL":"Oslo Børs (OSEBX)","DX-Y.NYB":"USD-indeks","USDNOK=X":"USD/NOK","^VIX":"VIX","^TNX":"USA 10-årsrente (indeks)","BZ=F":"Brent-olje"}
 MARKETS=["Oslo Børs","USA","Europa","Asia","Råvarer","ETF"]
 RISK_COLORS=[("#e3f4ef","#0a6d5d"),("#fff5d9","#926000"),("#ffe8d7","#a94614"),("#fbe1e7","#a52544")]
@@ -631,6 +632,7 @@ elif tab=="Porteføljebygger":
                     audit=[]
                     st.session_state.builder_model=evaluate_candidates(eligible_rank,risk,p,progress.progress,audit)
                     st.session_state.model_audit=audit
+                    st.session_state.forecast_created=dt.datetime.now(dt.timezone.utc).isoformat()
                 except Exception as e:
                     st.error(f"Modellberegning mislyktes: {e}")
             progress.empty()
@@ -641,9 +643,16 @@ elif tab=="Porteføljebygger":
         st.caption(f"Bestod usikkerhetsfilteret: {sum(len(v) for v in estimates.values())} av {len(estimates)*3} kandidathorisonter. Tomt utvalg er mulig.")
         with st.expander("Modellforsøk og usikkerhet"):
             st.write("Krever positiv Brier-gevinst i begge halvperioder og i et utvalg uten overlapp, minst 12 tidsblokker, positiv nedre intervallgrense og en ensidig tilnærmet test med Bonferroni-korreksjon for skannen.")
-            st.dataframe(pd.DataFrame(st.session_state.get("model_audit",[])))
+            st.dataframe(pd.DataFrame(st.session_state.get("model_audit",[])).drop(columns=["Forecast","BaseRate"],errors="ignore"))
         proposal=build_proposal(eligible_rank,risk,p,snap["quotes"],capital=capital,markets=chosen_markets,estimates=estimates,model_errors=model_errors,**st.session_state.research_settings)
         trades=proposal["trades"]
+        if not is_demo and "forecast_created" in st.session_state:
+            archive=freeze(snap,st.session_state.model_audit,trades,
+                           dict(**st.session_state.research_settings,capital=capital,markets=chosen_markets),
+                           st.session_state.forecast_created)
+            if json.loads(archive)["rows"]:
+                st.download_button("Lagre Oslo-prognoser for senere kontroll",archive,"prognoser_"+snap["time"][:10]+".json")
+                st.caption("Arkivet inneholder også forkastede estimater til forskning. Oppbevar filen lokalt og les den inn under Papirlogg etter 5, 21 eller 63 handelsdager.")
         a,b,c,d=st.columns(4)
         a.metric("Kjøpsforslag",len(trades))
         b.metric("Investert",nok_text(proposal["invested"]))
@@ -752,6 +761,7 @@ elif tab=="Porteføljebygger":
 
 elif tab=="Portefølje":
     show_replay(snap,rank)
+    show_study(snap,rank)
     with st.expander("Teknisk referanse fra v4.3 · separat strategi"):
         st.caption("Den gamle strategien bruker brøkdeler, positiv teknisk score og andre kjøpsregler enn byggeren.")
         st.subheader("Historisk papirsimulering i NOK")
@@ -803,6 +813,7 @@ elif tab=="Papirlogg":
     if is_demo:
         st.warning("Papirlogg er deaktivert i demomodus.")
     else:
+        show_forward(snap)
         h=st.selectbox("Oppfølging i handelsdager",[5,21,63],index=1,key="journal_horizon")
         log=rank[["Ticker","Signal","Score","Dato"]].copy()
         log["Horisont"]=h; log["Registrert UTC"]=snap["time"]
@@ -828,4 +839,4 @@ elif tab=="Papirlogg":
             except Exception as e: st.error(f"Kunne ikke lese journal: {e}")
         st.caption("Utfallet måles fra neste tilgjengelige dagslutt etter registrering, i lokal valuta og før kostnader. Ikke porteføljeavkastning; bruk historikk og valutadata i porteføljefanen. Journalen lagres hos deg som fil, ikke i en skybasert database.")
 st.divider()
-st.caption("Investment Signal Tracker 4.4 · Analyse ved forespurt oppdatering, ikke bakgrunnsskanning · Ingen betalt AI-API · Kilder kan være forsinket eller utilgjengelige.")
+st.caption("Investment Signal Tracker 4.5 · Analyse ved forespurt oppdatering, ikke bakgrunnsskanning · Ingen betalt AI-API · Kilder kan være forsinket eller utilgjengelige.")

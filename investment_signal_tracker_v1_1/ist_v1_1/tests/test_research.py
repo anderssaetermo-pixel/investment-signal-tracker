@@ -30,7 +30,7 @@ class ResearchTests(unittest.TestCase):
         pd.testing.assert_frame_equal(first['trades'],next_plan['trades'])
 
     def test_parity_with_live_even_when_invested(self):
-        model=dict(better=True,blocks=30,stable=True,interval=(.01,.03),tail=.0001,
+        model=dict(base_rate=.54,better=True,blocks=30,stable=True,interval=(.01,.03),tail=.0001,
                    nonoverlap=.01,n=1300,skill=.08,brier=.2,baseline=.22,prob=.7)
         with patch('portfolio_builder.probability',return_value=model):
             day=self.p.index[-75]

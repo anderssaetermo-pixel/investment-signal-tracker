@@ -1,6 +1,12 @@
-# Investment Signal Tracker 4.4
+# Investment Signal Tracker 4.5
 
 Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt OpenAI-API. Kursene oppdateres på forespørsel og caches i én time.
+
+## 4.5 – prospektiv kontroll og faktortest
+
+1. Skann Oslo Børs, kjør porteføljebyggeren og lagre JSON-filen med prognoser. Denne inkluderer forkastede, beregnede modeller og basisrater. Ikke endre filen. Lagre filen på beregningsdagen. Den er ikke signert og dokumenterer ikke uavhengig tidspunkt.
+2. Last inn filen fra Papirlogg etter en ny skann. Prognoseutfall måles fra modellens kursdato i NOK, før kostnader. Faktisk strategi vurderes separat. Det lagres ingenting automatisk på serveren. Manuell utvelgelse av prognosefiler kan gi seleksjonsskjevhet.
+3. Under Historisk simulering kan du teste tre faste faktorer på minst fem Oslo-aksjer og se gjennomsnittlig rangkorrelasjon og brutto differanse etter indeksregime. Ikke bruk regimet som handelssignal uten en ny uavhengig test.
 
 ## 4.4 – historisk test og modellkontroll
 
