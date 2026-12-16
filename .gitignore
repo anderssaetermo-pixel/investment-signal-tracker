@@ -1,0 +1,7 @@
+# Never commit authentication or database secrets.
+.streamlit/secrets.toml
+**/secrets.toml
+.env
+*.env
+__pycache__/
+*.py[cod]

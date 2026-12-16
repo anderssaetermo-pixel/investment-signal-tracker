@@ -1,4 +1,4 @@
-# Investment Signal Tracker 4.1
+# Investment Signal Tracker 4.2
 
 Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt OpenAI-API. Kursene oppdateres på forespørsel og caches i én time.
 
@@ -14,7 +14,7 @@ Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt Ope
 - **Historisk simulering**: månedlig rebalansering, 10 000 kr startverdi, juster kurtasje og spread/valutakostnad. Brøkdeler av aksjer antas mulig. Futures ekskludert.
 - **Modellkontroll**: logistisk regresjon med walk-forward og historisk basisrate; sannsynlighet skjules når Brier-score ikke slår basisraten. **Papirlogg**: eksporter og importer tidsstemplet CSV.
 
-## Porteføljebygger – v4.1
+## Porteføljebygger – v4.2
 1. Velg Oslo Børs eller ønskede markeder og helst 5–10 års historikk. Skann markedet.
 2. Trykk **Bygg portefølje**. Sett ønsket kapital i NOK, maks antall posisjoner og øvrige filtre.
 3. Trykk **Beregn oppside og bygg portefølje**. For hver tekniske kjøpskandidat testes logistisk regresjon med walk-forward separat i 5, 21 og 63 handelsdager. Kursene konverteres til NOK; bare modeller som slår historisk basisrate på Brier-score, har minst 100 testobservasjoner og når valgt minimumssannsynlighet, brukes. Ingen ekstern AI-tjeneste.
@@ -24,6 +24,36 @@ Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt Ope
 Horisonttagger: kort (5 handelsdager), mellomlang (21 handelsdager), lang relativt til de øvrige (63 handelsdager). Sannsynlighet er modellestimat for positiv NOK-avkastning før kostnader, ikke forventet avkastning, og sier ikke hvor stor gevinsten/tapet blir. Rangscore = estimert sannsynlighet minus valgt risikofradrag multiplisert med gjennomsnittet av historisk risikograd/3 og absolutt negativ 10-persentil for valgt horisont delt på 30 % (avgrenset til 0–1). Dette er en eksplisitt, justerbar heuristikk, ikke en validert optimal porteføljemodell. Høyest rangscore blant tillatte horisonter per instrument brukes; teknisk score bryter likhet. Risikokorrigert posisjonsvekting er standard i v4.1: kjøpsbudsjett fordeles proporsjonalt etter max(0,01, rangscore)^k, der k=2 som standard (0=lik vekting, 1=proporsjonal, 3=sterkere konsentrasjon mot høy rangscore). Maksvekt per posisjon er justerbar (30 % av totalkapital som standard, inklusive estimerte kostnader). Budsjett fordeles videre til øvrige posisjoner frem til deres individuelle grenser, og ved færre kvalifiserte posisjoner reduseres investeringsrammen proporsjonalt med fyllingsgraden. Ubrukt beløp forblir i kontanter. Målvekt er tildelt budsjettandel av total kapital inkl. estimerte kjøpskostnader; estimert vekt er faktisk referanseverdi for hele antall enheter dividert på total kapital. CSV viser begge vektene og parametrene. Vektingen er en heuristikk uten historisk dokumentert meravkastning eller porteføljeoptimering med korrelasjon. Estimert beløp baseres på siste rå sluttkurs, historisk valutakurs og hele enheter (markedsplassens faktiske lotstørrelser og meglerens produktutvalg må kontrolleres). Futures, ukjent valuta og manglende ferske råkurser/NOK-risiko utelates.
 
 Ulike horisontmodeller og kandidatutvalg kan gi seleksjonsbias. Brier-fordelen kan være tilfeldig; utfall overlapper og er ikke uavhengige. En portefølje kan bli tom. Historisk risiko og sannsynlighetsestimater er ikke personlig egnethetsvurdering, eller garantier. Kjøpsforslag er papirforslag. Nye datadrivere (f.eks. shortregister, selskapsmeldinger, regnskap og sektorstatistikk) vises som forskningskontekst, ikke modellfaktorer før historisk validering.
+
+## Min portefølje (nytt i v4.2)
+
+- Private porteføljer på tvers av enheter ved hjelp av Google OIDC og Neon PostgreSQL.
+- Opprett flere porteføljer for faktisk handel eller papirhandel. Lagre et ikke-syntetisk kjøpsforslag direkte fra porteføljebyggeren som **papirportefølje**; ingen reell ordre.
+- Registrer kjøp, salg, innskudd, uttak, utbytte og splitt manuelt. Alle priser, gebyrer og kontantstrømmer føres i NOK. Ingen short/giring; det må være tilstrekkelig antall aksjer og kontanter.
+- Trykk **Oppdater porteføljekurser og lagre verdi** for en ny verdioppdatering. Kurser hentes uten applikasjonscache fra Yahoo Finance; siste avsluttede dagskurs (dato før dagens dato), omregnet til NOK. Ved manglende eller foreldede priser/valuta lagres ingen delvis totalverdi.
+- Historikken består av målinger lagret ved oppdatering, ikke daglige verdier for perioder du ikke har oppdatert. Resultat i NOK = samlet porteføljeverdi − netto innskudd. Prosenten som vises er resultat delt på positivt netto innskudd, ikke tidsvektet avkastning. Utbytte, splitt og kontantstrømmer må registreres manuelt, og skattemessig FIFO, kurtasjeavvik, alle corporate actions og skatt er ikke automatisk modellert.
+- Tilgang begrenses både med verifisert Google-konto i en e-post-allowlist og med brukerens OIDC-identitet i alle databaseoperasjoner. TLS med sertifikatverifisering kreves. Porteføljen oppdateres med versjonskontroll, så endringer fra andre enheter ikke overskriver hverandre uten varsel.
+- Ingen personlig porteføljedata lagres i GitHub. Databasen inneholder handlene, innskudd og verdimålinger. Ta vare på egen JSON-eksport som sikkerhetskopi.
+
+### Aktiver privat lagring på den eksisterende Streamlit-appen
+
+Menyen er utilgjengelig for porteføljedata til både Google og Neon er konfigurert. Det gamle analysegrensesnittet kan brukes som før. Krever tilgang til Streamlit Community Cloud-appen, Google Auth Platform og et Neon-prosjekt. Ikke send nøkler eller passord til ChatGPT eller GitHub.
+
+**1. Google OIDC**
+- Følg https://docs.streamlit.io/develop/tutorials/authentication/google. Åpne Google Auth Platform i https://console.cloud.google.com/, opprett en OAuth-klient av typen Web application og legg din egen Google-konto i testbrukerlisten (Audience).
+- Authorized redirect URI (nøyaktig): https://investment-signal-tracker-andnyygj5qzcezlxjzto6m.streamlit.app/oauth2callback
+- Ta vare på Client ID og Client Secret privat.
+
+**2. Neon**
+- Opprett et dedikert PostgreSQL-prosjekt på https://console.neon.tech/ (velg ønsket region, f.eks. EU, og passende plan). Ta vare på tilkoblings-URL fra **Connect**, helst med pooling. Databaserollen må kunne opprette og endre tabellen i dedikert database.
+- Appen oppretter tabellen ist_portfolios_v1 automatisk ved første godkjente innlogging. Den bruker TLS med full sertifikat- og vertsnavnsjekk; Neon-URL skal peke til riktig Neon-host.
+
+**3. Streamlit Secrets**
+- Åpne https://share.streamlit.io/ → appens **Settings → Secrets**.
+- Lim inn innholdet fra .streamlit/secrets.example.toml som mal og erstatt alle plassholdere med faktiske verdier. Ikke overskriv eventuelle andre eksisterende secrets-innstillinger.
+- Generer en egen sterk cookie-secret lokalt, for eksempel `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
+- Bruk den eksakte e-postadressen din som allowed_emails (en TOML-liste). Bare de godkjente Google-kontoene kan se og lagre sine egne data.
+- Lagre endringene. Gå tilbake til appen, velg Min portefølje og test Google-innlogging, opprett portefølje og oppdatering. Aktuelt Google-oppsett og databasen kan ikke testes ende-til-ende uten dine private konfigurasjonsverdier.
 
 ## Signal og risiko
 Hovedrangeringen er uendret: 65 % risikojustert 126-dagers momentum, 35 % trendstemmer. Supplerende RSI, relativ styrke, kursbrudd og volum vises separat; de er ikke validerte modellvekter. Lokal referanseindeks kan mangle, er ikke nødvendigvis totalavkastningsmessig identisk med aksjedata og brukes ikke for futures/ETF-er. Relative styrker måles over 63 felles observasjonsperioder, samme lokale valuta.
@@ -55,4 +85,6 @@ streamlit run app.py
 python -m unittest discover -s tests -p test_tracker.py
 python -m unittest discover -s tests -p test_risk_engine.py
 python -m unittest discover -s tests -p test_portfolio_builder.py
+python -m unittest discover -s tests -p test_portfolio_journal.py
+python -m unittest discover -s tests -p test_portfolio_store.py
 ```

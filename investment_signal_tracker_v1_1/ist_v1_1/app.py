@@ -11,6 +11,7 @@ import yfinance as yf
 from tracker import ASSETS,FX,FX_CROSS,RELATED,REGIONS,screen,features,fundamental,to_nok,portfolio,probability,lag_study,commodity_equity_lag
 
 from portfolio_builder import build_proposal, evaluate_candidates, HORIZONS
+from portfolio_tracking import render_portfolio_page, render_proposal_save
 from risk_engine import BENCHMARKS, BENCHMARK_NAMES, benchmark_for, enrich, risk_fundamentals, LABELS
 
 st.set_page_config(page_title="Investment Signal Tracker",page_icon="📈",layout="wide")
@@ -42,7 +43,7 @@ h1,h2,h3{letter-spacing:-.025em;color:#102d43}
 .ist-card-name{font-size:1rem;font-weight:700;color:#17364b}
 @media(max-width:700px){.block-container{padding-top:1rem}.ist-hero{padding:17px}.ist-hero h1{font-size:1.55rem}[data-testid="stMetricValue"]{font-size:1.35rem}}
 </style>""",unsafe_allow_html=True)
-st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">MARKEDSANALYSE · v4.1</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · kandidater, portefølje og risiko</p></div>""",unsafe_allow_html=True)
+st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">MARKEDSANALYSE · v4.2</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · kandidater, portefølje og risiko</p></div>""",unsafe_allow_html=True)
 MACROS={"OSEBX.OL":"Oslo Børs (OSEBX)","DX-Y.NYB":"USD-indeks","USDNOK=X":"USD/NOK","^VIX":"VIX","^TNX":"USA 10-årsrente (indeks)","BZ=F":"Brent-olje"}
 MARKETS=["Oslo Børs","USA","Europa","Asia","Råvarer","ETF"]
 RISK_COLORS=[("#e3f4ef","#0a6d5d"),("#fff5d9","#926000"),("#ffe8d7","#a94614"),("#fbe1e7","#a52544")]
@@ -156,7 +157,7 @@ def demo_prices(symbols):
     volume=pd.DataFrame({sym:rng.integers(10000,200000,len(idx)) for sym in symbols},index=idx)
     return prices,volume,prices.copy()
 
-PAGES=["Markedsoversikt","Oslo Børs","Porteføljebygger","Instrument","Risiko","Selskaper","Datadrivere","Vær og lag","Portefølje","Modellkontroll","Papirlogg"]
+PAGES=["Markedsoversikt","Oslo Børs","Porteføljebygger","Min portefølje","Instrument","Risiko","Selskaper","Datadrivere","Vær og lag","Portefølje","Modellkontroll","Papirlogg"]
 with st.sidebar:
     st.subheader("Arbeidsflate")
     tab=st.selectbox("Navigasjon",PAGES,key="page",format_func=lambda x:"Historisk simulering" if x=="Portefølje" else x,label_visibility="collapsed")
@@ -171,8 +172,12 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh")
     demo=st.button("Prøv med syntetiske testdata",width="stretch")
     st.divider()
-    st.caption("Dagskurser · Yahoo Finance via yfinance · Open-Meteo · SSB. Ingen API-nøkkel. Ingen handel.")
+    st.caption("Dagskurser · Yahoo Finance via yfinance · Open-Meteo · SSB. Ingen handel.")
     
+if tab=="Min portefølje":
+    render_portfolio_page()
+    st.stop()
+
 main1,main2,main3=st.columns([1.2,1.0,1.3])
 refresh=main1.button("Skann valgte markeder",type="primary",width="stretch",key="main_refresh") or side_refresh or st.session_state.pop("scan_requested",False)
 main2.button("Kun Oslo Børs",width="stretch",on_click=oslo_only)
@@ -652,6 +657,7 @@ elif tab=="Porteføljebygger":
             export["Risikofradrag (pp)"]=risk_weight
             export["Kontanter igjen NOK"]=proposal["cash"]
             st.download_button("Eksporter foreslått portefølje (CSV)",export.to_csv(index=False).encode("utf-8-sig"),"foreslatt_portefolje_DEMO.csv" if is_demo else "foreslatt_portefolje.csv","text/csv")
+            render_proposal_save(trades,capital,is_demo)
         if len(proposal["excluded"]):
             with st.expander(f'Utelatte kjøpskandidater ({len(proposal["excluded"])})'):
                 table(proposal["excluded"])
