@@ -1,29 +1,42 @@
-# Investment Signal Tracker 2.0
+# Investment Signal Tracker 3.0
 
-Personlig, gratis forskningsapp for Streamlit Community Cloud. Ingen API-nøkler eller ordre. Dagskurser oppdateres på forespørsel, caches i én time. Demo har tydelig merking og syntetiske priser.
+Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt OpenAI-API. Kursene oppdateres på forespørsel og caches i én time.
 
 ## Bruk
-1. Åpne den eksisterende Streamlit-appen. Velg markeder i sidepanelet og hent markedsdata.
-2. Markedsoversikt rangerer et kurert globalt univers på teknisk trend/momentum/risiko. Score er ikke sannsynlighet, avkastning eller personlig investeringsråd.
-3. Instrument viser kurs/trend og kan hente nyhetslenker. Ingen automatisk sentiment.
-4. Selskaper henter inntil 12 finansielle øyeblikksbilder per klikk. Krever minst tre av fem nøkkeltall for separat heuristisk kombinert score. Regnskap er ikke point-in-time og brukes ikke i historiske tester.
-5. Vær og lag henter Open-Meteo-prognoser og historisk vær for representative koordinater. Historisk lagkorrelasjon (vær/råvare og råvare/aksje) er utforskende; ingen integrert værbasert handelsscore.
-6. Portefølje simulerer valgt aksje-/ETF-univers i NOK, månedlig rebalansering og kontantandel. Ekskluderer futures, ukjente valutakurser, skatt og short. Kostnader kan justeres. Referansen er likt vektet kjøp-og-hold før kostnader.
-7. Modellkontroll trener en enkel logistisk modell på prisindikatorer (5, 21 eller 63 handelsdager). Historiske testvinduer har horisontbuffer; sammenlignes med historisk basisrate via Brier-feil. Sannsynlighet skjules når Brier ikke slår basisrate. Ikke en verifisert eller kalibrert handelsprognose.
+- Trykk **Kun Oslo Børs** for å skanne 48 kuraterte Oslo-noterte selskaper, eller **Skann valgte markeder** for opptil 146 forhåndsdefinerte instrumenter og egne tickere.
+- **Markedsoversikt / Oslo Børs**: kandidatkort, kjøp/avvent/salg, risikofarge, relative signaler, filtre, sortering og CSV. OSEBX (Yahoo-symbol OSEBX.OL) brukes som norsk lokal referanse.
+- **Instrument**: kurs/SMA50/SMA200, trendstemmer, RSI, relativ styrke, 55-dagers sluttkursbrudd, volummultiplikator, risiko og på forespørsel regnskap, EPS-revisjoner, resultatkalender og nyheter.
+- **Risiko**: utfordre rangeringen mot historisk markedsrisiko, se 21-dagers empirisk 10-persentil og hypotetisk kroneutfall. Velg 2 000 eller annet beløp. Ingen tapsgrense.
+- **Selskaper**: finansielle øyeblikksbilder og separat kombinert forskningsscore. Nøkkeltall ikke point-in-time.
+- **Datadrivere**: SSBs offisielle ukentlige kilopris og eksportvolum for fersk oppdrettslaks (tabell 03024, siste 104 uker); forslag til videre datakilder med kildelenker.
+- **Vær og lag**: Open-Meteo og utforskende korrelasjonsanalyse mellom vær, råvare og aksjer.
+- **Portefølje**: månedlig rebalansering, 10 000 kr startverdi, juster kurtasje og spread/valutakostnad. Brøkdeler av aksjer antas mulig. Futures ekskludert.
+- **Modellkontroll**: logistisk regresjon med walk-forward og historisk basisrate; sannsynlighet skjules når Brier-score ikke slår basisraten. **Papirlogg**: eksporter og importer tidsstemplet CSV.
 
-8. Papirlogg eksporterer tidsstemplede signaler som CSV, og kan importere dem senere for måling av faktiske prisutfall. Ingen konto eller lagring av porteføljedata på server.
+## Signal og risiko
+Hovedrangeringen er uendret: 65 % risikojustert 126-dagers momentum, 35 % trendstemmer. Supplerende RSI, relativ styrke, kursbrudd og volum vises separat; de er ikke validerte modellvekter. Lokal referanseindeks kan mangle, er ikke nødvendigvis totalavkastningsmessig identisk med aksjedata og brukes ikke for futures/ETF-er. Relative styrker måles over 63 felles observasjonsperioder, samme lokale valuta.
+
+Historisk markedsrisiko graderes etter strengeste av:
+- Annualisert 63-dagers volatilitet: 15/25/40 %.
+- Største kursfall i siste opptil 252 observasjoner: 10/20/35 %.
+- Gjennomsnittlig tap i verste 5 % av siste opptil 252 dagsutfall: 1,8/3/5 %.
+
+Fire klasser: relativt lav, moderat, høy, svært høy. NOK-konvertering når tilgjengelig; ellers merkes lokal pris. Empirisk 10-persentil av overlappende 21-dagers utfall er et historisk scenario (ikke prognose); større tap er mulig. Likviditetsindikator er median daglig rå sluttkurs × volum × NOK-vekslingskurs over 20 dager, ikke faktiske spread-/ordrebokdata. Manglende volum eller historisk valuta oppgis. Gjeld, kontantstrøm, margin, likviditetsgrad, verdsettelse og resultatdato vises ved forespørsel, med sektorspesifikke forbehold. Ikke en total kredittrisiko eller personlig egnethetsvurdering.
 
 ## Kilder
-- Yahoo Finance via uoffisiell yfinance, https://ranaroussi.github.io/yfinance/
-- Open-Meteo https://open-meteo.com/en/docs og https://open-meteo.com/en/docs/historical-weather-api
-- Personlig forskning: kontroller leverandørens lisensvilkår. Ikke kommersiell redistribusjon uten rettigheter.
+- Yahoo Finance via uoffisiell yfinance: https://ranaroussi.github.io/yfinance/
+- Euronext Oslo: https://live.euronext.com/en/markets/oslo/equities/list
+- SSB, tabell 03024: https://www.ssb.no/en/statbank1/table/03024
+- Open-Meteo: https://open-meteo.com/en/docs
+- Gratisnivåer og lisensvilkår kan endres; personlig forskning, ikke kommersiell redistribusjon.
 
-## Begrensninger
-Kurert univers, ikke skann av alle børser. Kurs- og valutadekning kan variere; gamle data utelates fra rangeringen. Markedskalendere varierer; simulering bruker felles sluttdatoer. Brøkdeler av aksjer antas mulig. Fremtidig lønnsomhet er ukjent; modell- og strategivalg, overlevelsesbias, endrede markedsregimer og manglende kostnader kan gi misvisende resultater. Futures-serier er indikatorer uten modellert rullering. Historiske værdata er ikke historiske prognoser. Vær og fundamentale data er separate forskningsmoduler. Ingen bakgrunnsscheduler, automatisk handel eller betalt AI-API.
+## Viktige begrensninger
+Kurert utvalg, ikke alle aksjer. Ingen dokumentert meravkastning. Historiske tester har seleksjons- og overlevelsesbias, manglende skatt, reell likviditet, minstekurtasjeavvik og eventuelle praktiske handelshindre. Fundamental-/vær-/sektordata er ikke del av historisk signalmodell. SSB-referanseuke er ikke publiseringsdato. Futures er indikatorer uten kontraktrullering, og produktspesifikk giring/risiko er ikke modellert. Ingen bakgrunnsscheduler og ingen vedvarende lagring av papirlogg på server.
 
-## Kjør lokalt
+## Kjør og test
 ```bash
 pip install -r requirements.txt
 streamlit run app.py
-python -m unittest discover -s tests -p 'test_tracker.py'
+python -m unittest discover -s tests -p test_tracker.py
+python -m unittest discover -s tests -p test_risk_engine.py
 ```

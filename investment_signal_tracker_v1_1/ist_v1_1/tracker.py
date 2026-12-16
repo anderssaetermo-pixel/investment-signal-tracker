@@ -22,9 +22,15 @@ add("Europa","GBP","Helse/mat",{"AZN.L":"AstraZeneca","ULVR.L":"Unilever"})
 add("Europa","CHF","Mat/helse",{"NESN.SW":"Nestlé","ROG.SW":"Roche","NOVN.SW":"Novartis"})
 add("Europa","DKK","Helse",{"NOVO-B.CO":"Novo Nordisk"})
 add("Europa","SEK","Industri",{"VOLV-B.ST":"Volvo","ATCO-A.ST":"Atlas Copco"})
-add("Europa","NOK","Energi/metaller",{"EQNR.OL":"Equinor","AKRBP.OL":"Aker BP","NHY.OL":"Norsk Hydro"})
-add("Europa","NOK","Landbruk/mat",{"YAR.OL":"Yara","MOWI.OL":"Mowi","SALM.OL":"SalMar"})
-add("Europa","NOK","Finans",{"DNB.OL":"DNB"})
+# Oslo is a separate curated universe, not full exchange membership.
+add("Oslo Børs","NOK","Energi",{"EQNR.OL":"Equinor","AKRBP.OL":"Aker BP","VAR.OL":"Vår Energi","BNOR.OL":"BlueNord","DNO.OL":"DNO","AKER.OL":"Aker"})
+add("Oslo Børs","NOK","Oljeservice",{"TGS.OL":"TGS","SUBC.OL":"Subsea 7","AKSO.OL":"Aker Solutions","ODL.OL":"Odfjell Drilling","DOFG.OL":"DOF Group","SOFF.OL":"Solstad Offshore"})
+add("Oslo Børs","NOK","Sjømat",{"MOWI.OL":"Mowi","SALM.OL":"SalMar","LSG.OL":"Lerøy Seafood","BAKKA.OL":"Bakkafrost","AUSS.OL":"Austevoll Seafood","GSF.OL":"Grieg Seafood"})
+add("Oslo Børs","NOK","Finans",{"DNB.OL":"DNB","GJF.OL":"Gjensidige","STB.OL":"Storebrand","PROT.OL":"Protector Forsikring","SB1NO.OL":"SpareBank 1 Sør-Norge","MING.OL":"SpareBank 1 SMN"})
+add("Oslo Børs","NOK","Shipping",{"FRO.OL":"Frontline","BWLPG.OL":"BW LPG","HAFNI.OL":"Hafnia","HAUTO.OL":"Höegh Autoliners","WAWI.OL":"Wallenius Wilhelmsen","ODF.OL":"Odfjell"})
+add("Oslo Børs","NOK","Industri og materialer",{"KOG.OL":"Kongsberg Gruppen","NHY.OL":"Norsk Hydro","YAR.OL":"Yara","TOM.OL":"Tomra","ELK.OL":"Elkem","VEI.OL":"Veidekke","AFG.OL":"AF Gruppen","MULTI.OL":"Multiconsult","NORCO.OL":"Norconsult"})
+add("Oslo Børs","NOK","Teknologi og telekom",{"TEL.OL":"Telenor","NOD.OL":"Nordic Semiconductor","ATEA.OL":"Atea","BOUV.OL":"Bouvet","KIT.OL":"Kitron","AUTO.OL":"AutoStore"})
+add("Oslo Børs","NOK","Forbruk og eiendom",{"ORK.OL":"Orkla","SATS.OL":"SATS","ENTRA.OL":"Entra"})
 add("Asia","JPY","Industri/teknologi",{"7203.T":"Toyota","6758.T":"Sony","8035.T":"Tokyo Electron","8058.T":"Mitsubishi","4063.T":"Shin-Etsu"})
 add("Asia","HKD","Teknologi",{"0700.HK":"Tencent","9988.HK":"Alibaba","3690.HK":"Meituan","1810.HK":"Xiaomi"})
 add("Asia","KRW","Teknologi",{"005930.KS":"Samsung Electronics","000660.KS":"SK Hynix"})
@@ -64,6 +70,7 @@ def screen(prices, symbols, now=None):
     rows=[]; errors={}
     for s in symbols:
         try:
+            if s not in prices or prices[s].dropna().empty: raise ValueError("Ingen kursdata fra leverandøren (kan skyldes ticker eller midlertidig begrensning)")
             f=features(prices[s]); a=f.iloc[-1]; d=f.index[-1]
             if (now-d).days>7: raise ValueError(f"Foreldet kurs ({d.date()})")
             n,m,c,sector=ASSETS.get(s,(s,"Egendefinert","Ukjent","Ukjent"))
