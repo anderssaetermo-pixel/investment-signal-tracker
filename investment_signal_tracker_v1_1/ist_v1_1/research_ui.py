@@ -85,6 +85,9 @@ def show_replay(snap,rank):
 
 
 def show_forward(snap):
+    if snap.get("demo"):
+        st.info("Hent markedskurser før kontroll av prognoser.")
+        return
     from forward import score_file
     st.subheader("Følg opp lagrede Oslo-prognoser")
     st.caption("Måler prognosen fra modellens kursdato til h økter senere, før kostnader. Kun utfall etter registreringsdato telles. Filene kan redigeres og er ikke uavhengig tidsstemplet.")
@@ -109,17 +112,45 @@ def show_forward(snap):
 def show_study(snap,rank):
     from forward import factor_study
     with st.expander("Test teknisk rangering og markedsregimer"):
-        opts=sorted(set(rank.loc[rank.Marked.eq("Oslo Børs"),"Ticker"])-set(snap.get("unadjusted",[])))
-        selected=st.multiselect("Univers for faktortest",opts,default=[s for s in ["DNB.OL","EQNR.OL","MOWI.OL","KOG.OL","TOM.OL","STB.OL"] if s in opts])
-        st.caption("Hver 21. økt sammenlignes rangeringen med de neste 21 øktenes avkastning fra neste sluttkurs. IC er rangkorrelasjon. Differanse er beste femtedel minus hele utvalget før kostnader. Regimet måles mot OSEBX sitt 200-dagerssnitt. Utforskende og påvirket av dagens utvalg.")
+        from trials import read_reports
+        from tracker import ASSETS
+        candidates=set(rank.Ticker)-set(snap.get("unadjusted",[]))
+        groups={"Oslo Børs":".OL","USA":"","London":".L","Tyskland":".DE","Tokyo":".T","Stockholm":".ST","Australia":".AX","Hongkong":".HK","Paris":".PA"}
+        pools={m:sorted(s for s in candidates if s in ASSETS and
+                       (ASSETS[s][1]=="USA" if m=="USA" else s.endswith(end)))
+               for m,end in groups.items()}
+        available=[m for m in pools if len(pools[m])>=5]
+        if not available:
+            st.info("Skann minst fem aksjer fra samme børsgruppe.")
+            return
+        market=st.selectbox("Marked for faktortest",available)
+        opts=pools[market]
+        benchmark={"Oslo Børs":"OSEBX.OL","USA":"SPY"}.get(market)
+        defaults=[s for s in ["DNB.OL","EQNR.OL","MOWI.OL","KOG.OL","TOM.OL","STB.OL"] if s in opts]
+        selected=st.multiselect("Univers for faktortest",opts,default=defaults if len(defaults)>=5 else opts[:6],key="study_"+market)
+        st.caption("Hver 21. økt sammenlignes rangeringen med de neste 21 øktenes avkastning fra neste sluttkurs. IC er rangkorrelasjon. Differanse er beste femtedel minus hele utvalget før kostnader. Lokal valuta. Regime etter 200-dagerssnitt for OSEBX eller SPY, ellers ukjent. Utforskende og påvirket av dagens utvalg.")
+        if snap.get("demo"):
+            st.warning("Syntetisk faktortest.")
+        file=st.file_uploader("Valgfritt regnskapsarkiv for egenkapitalavkastning",type="csv",max_upload_size=2,disabled=bool(snap.get("demo")))
+        st.caption("CSV med Ticker,PeriodEnd,Published,ROE,Source i denne rekkefølgen. ISO-datoer, ROE siste 12 måneder som desimaltall og HTTPS-lenke til originalrapport. Kun publiseringer før måledagen, høyst 450 dager fra periodeslutt. Krever dekning for alle valgte aksjer per måling. Kilder verifiseres ikke automatisk.")
         if st.button("Beregn rangkorrelasjon"):
             try:
-                rows=factor_study(snap["prices"],selected)
+                reports=read_reports(file.getvalue(),opts) if file is not None and not snap.get("demo") else None
+            except (ValueError,TypeError,OverflowError):
+                st.warning("Kontroller CSV-format, rapportdatoer, kilde og tickere mot markedet.")
+                return
+            try:
+                rows=factor_study(snap["prices"],selected,reports=reports,benchmark=benchmark)
             except ValueError as exc:
                 st.warning(str(exc))
                 return
             if rows.empty:
                 st.warning("Ingen komplette perioder.")
                 return
+            if reports is not None and "ROE" not in set(rows.Faktor):
+                st.warning("Ingen perioder med komplett og varierende ROE.")
+            rows["Marked"]=market
+            rows["Univers"]=" ".join(selected)
+            rows["Demo"]=bool(snap.get("demo"))
             st.dataframe(rows.groupby(["Faktor","Regime"]).agg(Perioder=("IC","size"),IC=("IC","mean"),Differanse=("Differanse","mean")))
             st.download_button("Eksporter faktortest",rows.to_csv(index=False),"faktortest.csv")

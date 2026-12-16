@@ -15,6 +15,12 @@ class ForwardTests(unittest.TestCase):
                Dager=5,Godkjent=False,Tag="Kort")
         self.raw=freeze(snap,[m],pd.DataFrame(columns=['Ticker','Tidshorisont']),{},'2019-01-02T12:00:00+00:00')
 
+    def test_index_gap(self):
+        prices=self.p.assign(**{"OSEBX.OL":100.})
+        self.assertEqual(score_file(self.raw,prices).Status.iloc[0],"Fullført")
+        prices.iloc[2,0]=np.nan
+        self.assertEqual(score_file(self.raw,prices).Status.iloc[0],"Hull i historikken")
+
     def test_score_and_wait(self):
         self.assertEqual(score_file(self.raw,self.p.iloc[:4]).Status.iloc[0],"Venter")
         row=score_file(self.raw,self.p).iloc[0]

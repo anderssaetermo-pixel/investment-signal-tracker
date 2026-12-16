@@ -52,7 +52,11 @@ def evaluate_candidates(rank, risk, prices, progress=None, audit=None):
                                                   Forecast=model["prob"],BaseRate=model["base_rate"],
                                                   AsOf=str(nok.index[-1].date()),Tag=tag,
                                                   Nedre=model["interval"][0], Øvre=model["interval"][1],
-                                                  Blokker=model["blocks"], Godkjent=approved, Tester=family))
+                                                  Blokker=model["blocks"], Godkjent=approved, Tester=family,
+                                                  Årsak=("Godkjent" if approved else "Slo ikke basisrate" if not model["better"]
+                                                         else "For få blokker" if model["blocks"]<12 else "Ustabil" if not model["stable"]
+                                                         else "Intervall dekker null" if model["interval"][0]<=0 else "Ikke positiv uten overlapp"
+                                                         if model["nonoverlap"]<=0 else "Flertestkorreksjon")))
                             if not model["better"]:
                                 issues.append(f"{h}d: slo ikke basisrate"); continue
                             if not approved:

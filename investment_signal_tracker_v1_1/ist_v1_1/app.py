@@ -52,7 +52,7 @@ h1,h2,h3{letter-spacing:-.025em;color:#102d43}
 .ist-card-name{font-size:1rem;font-weight:700;color:#17364b}
 @media(max-width:700px){[data-testid="stMainBlockContainer"]{padding-left:1rem;padding-right:1rem}.block-container{padding-top:1rem}.ist-hero{padding:17px}.ist-hero h1{font-size:1.55rem}[data-testid="stMetricValue"]{font-size:1.35rem}}
 </style>""",unsafe_allow_html=True)
-st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">INVESTMENT RESEARCH · v4.7</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · signaler, risiko og portefølje</p></div>""",unsafe_allow_html=True)
+st.markdown("""<div class="ist-hero"><div class="ist-eyebrow">INVESTMENT RESEARCH · v4.9</div><h1>Investment Signal Tracker</h1><p>Oslo Børs og globale markeder · signaler, risiko og portefølje</p></div>""",unsafe_allow_html=True)
 MACROS={"OSEBX.OL":"Oslo Børs (OSEBX)","DX-Y.NYB":"USD-indeks","USDNOK=X":"USD/NOK","^VIX":"VIX","^TNX":"USA 10-årsrente (indeks)","BZ=F":"Brent-olje"}
 MARKETS=["Oslo Børs","USA","Europa","Asia","Råvarer","ETF"]
 RISK_COLORS=[("#e3f4ef","#0a6d5d"),("#fff5d9","#926000"),("#ffe8d7","#a94614"),("#fbe1e7","#a52544")]
@@ -798,6 +798,15 @@ elif tab=="Modellkontroll":
             st.write(f"Brier skill {result['skill']:.2%} · log loss {result['logloss']:.3f} · prognoseskjevhet {result['bias']:+.1%}")
             st.caption(f"Brier-gevinst, omtrentlig 95 % blokkintervall [{lo:.4f}, {hi:.4f}]. Blokklengde {result['block']} dager. {result['count_nonoverlap']} utfall uten overlapp. Lokal kursserie. Porteføljebyggeren bruker NOK.")
             st.download_button("Eksporter testprognoser",result["observations"].to_csv(index=False),"prognoser.csv")
+            from trials import calibration_trial
+            trial,outer=calibration_trial(result["observations"],horizon)
+            if not trial.empty:
+                with st.expander("Kalibrering på tidligere testprognoser"):
+                    st.caption("Samme ytre testdager for alle fire varianter. P er originalmodellen. Halvveis er snitt av P og basis. Kalibrert er logistisk kalibrering på minst 252 tidligere prognoser med kjent utfall før hver testblokk. Nedre og øvre viser 95 % blokkintervall for Brier-gevinst mot basis. Utforskende, uten automatisk modellvalg.")
+                    st.dataframe(trial)
+                    st.download_button("Eksporter kalibrering",outer.to_csv(index=False),"kalibrering.csv")
+            else:
+                st.info("For få modne prognoser til separat kalibreringstest.")
             if passes(result,len(rank)*3):
                 st.metric(f"Modellestimert P(oppgang, {horizon} dager)",fmt(result["prob"]))
                 st.info("Lavere historisk Brier-feil enn basisraten. Dette er foreløpig modellestimat, ikke dokumentert prognosekvalitet eller kjøpssignal.")
@@ -839,4 +848,4 @@ elif tab=="Papirlogg":
             except Exception as e: st.error(f"Kunne ikke lese journal: {e}")
         st.caption("Utfallet måles fra neste tilgjengelige dagslutt etter registrering, i lokal valuta og før kostnader. Ikke porteføljeavkastning; bruk historikk og valutadata i porteføljefanen. Journalen lagres hos deg som fil, ikke i en skybasert database.")
 st.divider()
-st.caption("Investment Signal Tracker 4.7 · Analyse ved forespurt oppdatering, ikke bakgrunnsskanning · Ingen betalt AI-API · Kilder kan være forsinket eller utilgjengelige.")
+st.caption("Investment Signal Tracker 4.9 · Analyse ved forespurt oppdatering, ikke bakgrunnsskanning · Ingen betalt AI-API · Kilder kan være forsinket eller utilgjengelige.")

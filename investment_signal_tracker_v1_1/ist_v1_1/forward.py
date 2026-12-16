@@ -16,7 +16,7 @@ def freeze(snapshot, audit, trades, settings, created):
             continue
         rows.append(dict(symbol=s,h=m['Dager'],asof=m['AsOf'],p=m['Forecast'],
                          base=m['BaseRate'],passed=bool(m['Godkjent']),selected=(s,m['Tag']) in selected))
-    return json.dumps(dict(schema='ist-forward-1',created=created,version='4.7',
+    return json.dumps(dict(schema='ist-forward-1',created=created,version='4.9',
                           universe=list(snapshot['symbols']),settings=settings,rows=rows),
                       ensure_ascii=False,allow_nan=False,sort_keys=True)
 
@@ -73,7 +73,7 @@ def score_file(raw,prices,unadjusted=()):
     return pd.DataFrame(rows)
 
 
-def factor_study(prices,symbols,h=21):
+def factor_study(prices,symbols,h=21,reports=None,benchmark="OSEBX.OL"):
     """Compare fixed ranks against next-session forward returns; no optimization."""
     from tracker import features
     p=prices[symbols].dropna(how='all').sort_index()
@@ -84,14 +84,20 @@ def factor_study(prices,symbols,h=21):
     ranks['vol']=-ranks['vol']
     future=p.shift(-h-1)/p.shift(-1)-1
     rows=[]
-    for day in p.index[252:-(h+1):h]:
+    days=p.index[252:-(h+1):h]
+    factors={'rank':'Teknisk','m126':'Momentum','vol':'Lav volatilitet'}
+    if reports is not None:
+        from trials import asof_roe
+        ranks['roe']=asof_roe(reports,days,symbols)
+        factors['roe']='ROE'
+    for day in days:
         regime='Ukjent'
-        if 'OSEBX.OL' in prices:
-            idx=prices['OSEBX.OL'].loc[:day].dropna().tail(200)
+        if benchmark in prices:
+            idx=prices[benchmark].loc[:day].dropna().tail(200)
             if len(idx)==200 and idx.index[-1]==day:
                 regime='Over SMA200' if idx.iloc[-1]>idx.mean() else 'Under SMA200'
         y=future.loc[day]
-        for key,name in [('rank','Teknisk'),('m126','Momentum'),('vol','Lav volatilitet')]:
+        for key,name in factors.items():
             x=ranks[key].reindex(index=[day]).iloc[0]
             if x.isna().any() or x.nunique()<2 or y.nunique()<2:
                 continue

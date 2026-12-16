@@ -1,4 +1,4 @@
-# Investment Signal Tracker 4.7
+# Investment Signal Tracker 4.9
 
 Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt OpenAI-API. Kursene oppdateres på forespørsel og caches i én time.
 
@@ -122,3 +122,15 @@ python -m unittest discover -s tests -p test_radars.py
 # Eller alle tester:
 python -m unittest discover -s tests -q
 ```
+
+## 4.8 og 4.9 – tidsfestede regnskap og uavhengige testvinduer
+
+Historisk simulering støtter markedsvise faktortester i lokal valuta. Valgfritt CSV-arkiv har kolonnene Ticker,PeriodEnd,Published,ROE,Source. Legg inn original publiseringsdato og hver revisjon som egen rad. Bruk samme definisjon av 12 måneders ROE og positive egenkapitalgrunnlag gjennom hele utvalget. Første tillatte bruk er etter publiseringsdato. Arkivet er manuelt og uverifisert. Testen utelater ufullstendige tverrsnitt og korrigerer ikke for avnoteringer.
+
+Modellkontroll tester kalibrering adskilt fra handel. Logistisk kalibrering trenes på tidligere testprognoser der måldato ligger strengt før neste blokk. Original, halvveis mot basis, kalibrert og basis sammenlignes på de samme ytre datoene. Ingen modell velges automatisk.
+
+Kjør eksempelvis `python market_audit.py USA prices.csv 2026-12-15 > audit.csv` på en eksport med dato i første kolonne og justerte sluttkurser i de øvrige. Kommandoen rapporterer også utelatte instrumenter. Markedsgrupper er Oslo, USA, London, Tyskland og Tokyo. Testene er eksplorative, med korreksjon innen marked, ikke på tvers av alle forsøk.
+
+Kontroll per 15. desember 2026 med opptil ti års Yahoo Finance-data og dagens utvalg ga 33, 31, 7, 3 og 5 brukbare serier i nevnte rekkefølge. 4 av 237 tester slo basisraten, ingen besto hele filteret. Blant 77 serier med nok data til ytre 21-dagerskontroll slo 10 kalibrerte og ingen opprinnelige modeller basisraten på de felles datoene. Nedlastingsfeil, overlappende utfall, felles markedseksponering og overlevelsesskjevhet begrenser tolkningen.
+
+Før 5.0 bør et fast univers og en forhåndsdefinert strategi følges prospektivt med alle forkastelser, tidsstemplede arkiver, kostnader og uendrede referanser. 6–12 måneder er et første kontrollpunkt, ikke tilstrekkelig bevis for langsiktige prognoser.
