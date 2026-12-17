@@ -46,3 +46,15 @@ class PlanTests(unittest.TestCase):
         self.cfg['commission']=200
         self.assertEqual(self.build(strict=True)['cash'],10000)
         self.assertEqual(len(self.build()['rows']),2)
+
+    def test_sector_and_extra_cost(self):
+        from plan import diagnostics
+        rows=[dict(Sektor="A",forecast=None,net=None,edge=None),
+              dict(Sektor="A",forecast={"supported":False},net=1,edge=.22),
+              dict(Sektor="B",forecast={"supported":True},net=.26,edge=2)]
+        for row in rows:
+            row["Beløp NOK"]=3000
+        info=diagnostics(rows)
+        self.assertEqual((info["positive"],info["robust"],info["supported"],info["missing"]),(2,1,1,1))
+        self.assertEqual(info["sector"],"A")
+        self.assertAlmostEqual(info["share"],2/3)

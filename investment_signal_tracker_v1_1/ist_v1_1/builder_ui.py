@@ -5,7 +5,7 @@ import streamlit as st
 from tracker import ASSETS
 from risk_engine import LABELS
 from outlook import forecasts,WINDOWS
-from plan import propose,scenarios
+from plan import propose,scenarios,diagnostics
 from paper_builder import show_rebalance
 from portfolio_tracking import render_proposal_save
 from research_ui import show_risk
@@ -96,11 +96,11 @@ def render(snap,rank,details,adjust,open_page,choose):
     if adjust:
         markets=["Oslo Børs"]
     st.caption("Skriv inn totalverdien av beholdning og kontanter." if adjust else
-               "Simuler en ny portefølje fra kontanter. Endringer beregnes automatisk. Ingen ordre sendes.")
+               f"Papirportefølje · {len(rank)} analysert · siste kursdato {rank.Dato.max()} · ingen ordre sendes")
     prev=st.session_state.get("plan5_saved",{})
     a,b,c,d=st.columns([1.25,1,1,1.1] if not adjust else [1,1,1,1])
     capital=a.number_input("Totalverdi i kr" if adjust else "Beløp i kr",100,10000000,prev.get("capital",25000),1000,key="plan5_capital")
-    n=b.number_input("Maks aksjer",1,15,prev.get("k",5),key="plan5_k",help="Antall ulike selskaper. Budsjettet deles på dette tallet.")
+    n=b.number_input("Antall aksjer, maks",1,15,prev.get("k",5),key="plan5_k",help="Antall ulike selskaper. Budsjettet deles på dette tallet.")
     risk=c.selectbox("Maks risiko",range(4),index=prev.get("risk",2),format_func=lambda x:LABELS[x],key="plan5_risk")
     h=prev.get("h",21)
     if not adjust:
@@ -108,7 +108,7 @@ def render(snap,rank,details,adjust,open_page,choose):
                       help="Vis estimater for denne perioden. Kjøpssignalene bør vurderes på nytt etter fem handelsdager.")
     strict=False
     if not adjust:
-        strict=st.toggle("Krev positivt estimat både i avkastning og mot indeks etter kostnader",key="plan5_strict",
+        strict=st.toggle("Vis bare aksjer med positiv nettoavkastning og meravkastning i prognosen",key="plan5_strict",
                          help="Bare kandidater med begge estimater over null får plass. Svakt testede gruppeanslag kan inngå. Dette kan gi få eller ingen aksjer.")
     with st.expander("Tilpass kostnader, reserve og utvalg"):
         a,b,c=st.columns(3)
@@ -154,19 +154,26 @@ def render(snap,rank,details,adjust,open_page,choose):
     st.session_state.ranked_settings=cfg
     st.session_state.ranked_capital=capital
     if rows:
+        info=diagnostics(rows)
         st.subheader(f"Forslag · {len(rows)} av {n} plasser")
+        caveats=[]
+        if not info["supported"]:
+            caveats.append("Ingen av aksjene har god teststøtte for oppgangssannsynligheten.")
+        else:
+            caveats.append(f"{info['supported']} av {len(rows)} oppgangsanslag har støtte i historiske tester.")
+        if info["missing"]:
+            caveats.append(f"{info['missing']} mangler estimat.")
+        if info["share"]>.5 and len(rows)>1:
+            caveats.append(f"{fmt(info['share']*100)} % av aksjebeløpet er i {info['sector'].lower()}.")
+        if info["positive"]>info["robust"]:
+            caveats.append(f"Øker handelskostnadene med 0,25 prosentpoeng, passerer bare {info['robust']} begge kravene.")
+        st.write(f"**{info['positive']} av {len(rows)}** har positivt estimat etter gebyrer og ligger over indeks. "+" ".join(caveats))
         st.html(display(plan,h,details))
-        pos=[r for r in rows if r["net"] is not None and r["net"]>0 and r["edge"]>0]
-        missing=sum(r["net"] is None for r in rows)
-        strong=sum(bool(r["forecast"] and r["forecast"]["supported"]) for r in rows)
-        st.write(f"**{len(pos)} av {len(rows)}** har positivt estimat både i avkastning og mot indeks etter kostnader. "+
-                 (f"{missing} mangler estimat. " if missing else "")+
-                 (", ".join(r["Ticker"] for r in pos) if pos else ""))
-        st.caption(f"{strong} av {len(rows)} har støtte i testene av oppgangssannsynlighet. Avkastningsanslagene er usikre. Rangeringen følger signalpoeng. Vurder på nytt om fem handelsdager.")
+        st.caption("Signalpoeng avgjør rekkefølgen. Estimatene er usikre. Vurder signalene på nytt om fem handelsdager.")
         if plan["cash"]>capital*(reserve/100+.05):
             st.info(f"{fmt(plan['cash'])} kr står igjen. Maks {fmt(plan['budget'])} kr per plass inkluderer gebyr. Ubrukte plasser fordeles ikke på de andre aksjene.")
         if plan["drag"]>=1:
-            st.warning(f"Kjøp og salg koster ca. {fmt(2*plan['fees'],2)} kr ved uendret kurs. Aksjene må samlet stige omtrent {fmt(plan['drag'],2)} % for å dekke det. Færre posisjoner kan senke kurtasjen, men øker konsentrasjonen.")
+            st.caption(f"Kjøp og salg koster ca. {fmt(2*plan['fees'],2)} kr ved uendret kurs. Aksjene må samlet stige omtrent {fmt(plan['drag'],2)} % for å dekke det. Færre posisjoner kan senke kurtasjen, men øker konsentrasjonen.")
         with st.expander("Hva kan jeg tape?"):
             st.caption("Hvis alle aksjene endrer seg like mye i NOK og du selger alt. Begge handler er inkludert. Kontanter gir ingen rente. Skatt er utelatt. Større tap er mulig.")
             for col,(shock,gain) in zip(st.columns(3),scenarios(plan)):

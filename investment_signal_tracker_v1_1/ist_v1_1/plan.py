@@ -64,3 +64,16 @@ def scenarios(plan):
             move=value*change/100
             gain+=move-order_cost(value+move,cfg["commission"],cfg["commission_bps"],cfg["spread_bps"])
         yield change,float(gain)
+
+
+def diagnostics(rows,extra_pp=.25):
+    """Sensitivity to an extra round-trip friction, not a confidence interval."""
+    from collections import Counter
+    amounts=Counter()
+    for row in rows:
+        amounts[row["Sektor"]]+=row["Beløp NOK"]
+    largest,total=amounts.most_common(1)[0]
+    margins=[min(r["net"],r["edge"]) for r in rows if r["net"] is not None and r["edge"] is not None]
+    return dict(positive=sum(m>0 for m in margins),robust=sum(m>extra_pp for m in margins),
+                supported=sum(bool(r["forecast"] and r["forecast"]["supported"]) for r in rows),
+                missing=len(rows)-len(margins),sector=largest,share=total/sum(amounts.values()))
