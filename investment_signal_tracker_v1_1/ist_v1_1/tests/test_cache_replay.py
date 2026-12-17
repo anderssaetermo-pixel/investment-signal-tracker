@@ -76,3 +76,17 @@ class ReplayTests(unittest.TestCase):
         self.assertTrue(log.Strategi.eq(RANKED).any())
         self.assertTrue(curve["OSEBX (brutto)"].eq(25000).all())
         self.assertGreater(summary.set_index("Strategi").loc[RANKED,"Kostnader"],0)
+        p.iloc[-10,p.columns.get_loc("OSEBX.OL")]=np.nan
+        x,_,_,meta=replay(p,p,names,25000,cfg,6,5,volumes=p*1e5,ranked=True)
+        self.assertNotIn("OSEBX (brutto)",x)
+        self.assertEqual(meta["index_return"],0.)
+        p.iloc[-1,p.columns.get_loc("OSEBX.OL")]=np.nan
+        _,_,_,meta=replay(p,p,names,25000,cfg,6,5,volumes=p*1e5,ranked=True)
+        self.assertIsNone(meta["index_return"])
+
+    def test_correlation(self):
+        from paper_builder import correlation_reason
+        x=np.exp(np.cumsum(np.random.default_rng(452).normal(0,.01,150)))
+        p=pd.DataFrame({"DNB.OL":x,"MOWI.OL":x*2},index=pd.bdate_range("2025-01-01",periods=150))
+        self.assertIn("overstiger",correlation_reason(p,"DNB.OL",["MOWI.OL"],.8,p.index[-1]))
+        self.assertIn("Utilstrekkelig",correlation_reason(p,"DNB.OL",["MOWI.OL"],.8,p.index[70]))

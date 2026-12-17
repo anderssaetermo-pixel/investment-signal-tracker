@@ -37,6 +37,27 @@ def ranked_paper(snap,rank,markets,capital,cfg,today):
     return allocate(snap,capital,cfg,names,today)
 
 
+def correlation_reason(prices,symbol,selected,limit,day):
+    """Compare synchronous NOK returns only, with no forward fill of stock prices."""
+    from risk_engine import fx_factor
+    if not selected:
+        return None
+    for other in selected:
+        pair=prices.loc[:day,[symbol,other]].dropna(how="all").tail(127).copy()
+        for s in (symbol,other):
+            factor=fx_factor(prices,s,pair.index)
+            if factor is None:
+                return "Mangler valutagrunnlag for korrelasjon"
+            pair[s]*=factor
+        ret=pair.pct_change(fill_method=None).dropna()
+        rho=ret[symbol].corr(ret[other]) if len(ret)>=100 and (ret.std()>0).all() else None
+        if pd.isna(rho):
+            return f"Utilstrekkelig korrelasjonsgrunnlag mot {other}"
+        if rho>limit:
+            return f"Korrelasjon {rho:.2f} mot {other} overstiger {limit:.2f}"
+    return None
+
+
 def allocate(snap,capital,cfg,candidates,today=None):
     ranked=today is not None
     p=snap["prices"]
@@ -72,6 +93,8 @@ def allocate(snap,capital,cfg,candidates,today=None):
             reason="Sektorgrense"
         elif len(rows)>=k:
             reason="Maks antall posisjoner"
+        elif ranked and cfg.get("correlation_limit") is not None:
+            reason=correlation_reason(p,s,[x["Ticker"] for x in rows],cfg["correlation_limit"],pd.Timestamp(r.Kursdato))
         if reason:
             excluded.append({'Ticker':s,'Årsak':reason})
             continue

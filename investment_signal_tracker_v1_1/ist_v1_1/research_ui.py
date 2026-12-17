@@ -71,15 +71,23 @@ def show_replay(snap,rank):
     if not saved or saved[0]!=key:
         return
     curve,summary,log,manifest=saved[1]
-    if ranked and "OSEBX (brutto)" in curve:
-        a,b,c=st.columns(3)
+    if ranked:
+        from research import HOLD
         net=curve[RANKED].iloc[-1]/capital-1
-        index=curve["OSEBX (brutto)"].iloc[-1]/capital-1
+        index=manifest["index_return"]
+        hold=curve[HOLD].iloc[-1]/capital-1
+        a,b,c=st.columns(3)
         a.metric("Rangert etter kostnader",f"{net:.2%}")
-        b.metric("OSEBX brutto",f"{index:.2%}")
-        c.metric("Differanse",f"{100*(net-index):+.2f} prosentpoeng")
-    elif ranked:
-        st.warning("Ufullstendige indekskurser. OSEBX-sammenligning er utelatt.")
+        b.metric("Kjøp og hold etter kostnader",f"{hold:.2%}")
+        c.metric("OSEBX brutto","–" if index is None else f"{index:.2%}")
+        st.write(f"**Differanse mot kjøp og hold**  {100*(net-hold):+.2f} prosentpoeng" +
+                 (f" · **Mot OSEBX**  {100*(net-index):+.2f} prosentpoeng" if index is not None else ""))
+        st.caption(f"Første mulige handel {manifest['entry']} · siste kurs {manifest['end']} · {len(selected)} aksjer. "
+                   "Kjøp og hold fordeler den investerbare kapitalen på hele utvalget. Rangeringen kan ha flere ledige plasser.")
+        if index is None:
+            st.warning("Mangler indekskurs ved start eller slutt. OSEBX-sammenligning er utelatt.")
+        elif "OSEBX (brutto)" not in curve:
+            st.info("Hull i OSEBX-serien. Bare samlet avkastning fra faktisk start- og sluttkurs vises. Ingen interpolering eller risikomål for indeksen.")
     if not (log.Strategi.eq(RANKED if ranked else BUILDER)&log.Antall.ne(0)).any():
         st.warning("Byggeren gjennomførte ingen handler. Kontantresultatet dokumenterer ingen prognoseevne.")
     st.line_chart(curve)

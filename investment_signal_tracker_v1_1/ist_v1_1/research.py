@@ -10,7 +10,7 @@ from tracker import ASSETS, screen, stats, features
 from risk_engine import enrich
 from portfolio_builder import build_proposal, evaluate_candidates, order_cost
 
-VERSION = "4.15"
+VERSION = "4.15.1"
 BUILDER = "Modell med usikkerhetsfilter"
 RANKED = "Rangert uten nyheter"
 HOLD = "Kjøp og hold"
@@ -202,10 +202,14 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
         if progress:
             progress(((i-start)//step+1)/periods)
     curve=pd.DataFrame(rows,index=p.index[start:])
+    index_return=None
     if 'OSEBX.OL' in prices:
         idx=prices['OSEBX.OL'].reindex(curve.index)
-        if idx.notna().all() and (idx>0).all():
-            curve['OSEBX (brutto)']=idx.ffill()/idx.iloc[1]*capital
+        endpoints=idx.iloc[[1,-1]]
+        if np.isfinite(endpoints).all() and (endpoints>0).all():
+            index_return=float(endpoints.iloc[1]/endpoints.iloc[0]-1)
+        if np.isfinite(idx).all() and (idx>0).all():
+            curve['OSEBX (brutto)']=idx/idx.iloc[1]*capital
             curve.iloc[:2,-1]=capital
     global_nok=global_index(prices,curve.index)
     if global_nok is not None:
@@ -233,7 +237,7 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
     code=hashlib.sha256()
     for file in ['research.py','tracker.py','risk_engine.py','portfolio_builder.py','validation.py','paper_builder.py','news_assessment.py']:
         code.update(Path(__file__).with_name(file).read_bytes())
-    manifest=dict(version=VERSION,strategy=primary,code=code.hexdigest(),data=digest.hexdigest(),symbols=symbols,
+    manifest=dict(version=VERSION,strategy=primary,index_return=index_return,entry=str(curve.index[1].date()),code=code.hexdigest(),data=digest.hexdigest(),symbols=symbols,
                   start=str(curve.index[0].date()),end=str(curve.index[-1].date()),
                   periods=periods,step=step,capital=capital,settings=cfg,annual_cash=annual_cash,sklearn=sklearn.__version__,
                   pandas=pd.__version__,numpy=np.__version__,decisions=decisions,models=audits)

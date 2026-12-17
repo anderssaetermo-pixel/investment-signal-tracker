@@ -206,7 +206,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v4.15  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v4.15.1  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -742,6 +742,8 @@ elif tab=="Porteføljebygger":
             max_position_pct=max_position_pct,weight_exponent=weight_exponent)
         if is_paper:
             if ranked_mode:
+                if st.checkbox("Begrens samvariasjon mellom aksjer",key="limit_correlation",help="Bruker NOK-avkastning fra de siste 126 dagsintervallene. Krever minst 100 felles avkastninger per par."):
+                    settings["correlation_limit"]=st.slider("Maks positiv korrelasjon",0.30,0.95,0.80,0.05)
                 st.session_state.ranked_settings=settings
                 st.session_state.ranked_capital=capital
                 if "Oslo Børs" in chosen_markets:

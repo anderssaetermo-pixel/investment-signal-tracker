@@ -1,4 +1,4 @@
-# Investment Signal Tracker 4.15
+# Investment Signal Tracker 4.15.1
 
 ## Begrenset kursarkiv
 
@@ -12,7 +12,7 @@ Samme eller eldre sluttdato gir ingen skriving. En serie mer enn fem prosent kor
 
 ## Test av rangert papirforslag
 
-Velg Test rangeringen mot OSEBX i byggeren. Velg selv Oslo-utvalget. Standardutvalget av fire aksjer er et eksempel. Rangering, likviditet, risiko og beløpsgrenser beregnes på historiske data til og med beslutningsdagen. Simuleringen handler ved neste sluttkurs etter gebyrer. Nyheter holdes utenfor fordi historiske publiseringstidspunkter ikke er arkivert. OSEBX vises brutto når serien er komplett. Testen er utforskende med dagens univers og kan ha overlevelsesskjevhet.
+Velg Test rangeringen mot OSEBX i byggeren. Velg selv Oslo-utvalget. Standardutvalget av fire aksjer er et eksempel. Rangering, likviditet, risiko og beløpsgrenser beregnes på historiske data til og med beslutningsdagen. Simuleringen handler ved neste sluttkurs etter gebyrer. Nyheter holdes utenfor fordi historiske publiseringstidspunkter ikke er arkivert. OSEBX vises brutto når start og slutt er kjent. Full kurve krever komplett indeksserie. Den valgfrie grensen for positiv korrelasjon krever minst 100 felles dagsavkastninger i NOK av 126 mulige. Samme grense brukes i historisk rangering når den er valgt i byggeren. Testen er utforskende med dagens univers og kan ha overlevelsesskjevhet.
 
 ## Rangert papirforslag
 
