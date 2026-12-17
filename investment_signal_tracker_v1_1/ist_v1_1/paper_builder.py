@@ -59,6 +59,19 @@ def correlation_reason(prices,symbol,selected,limit,day):
     return None
 
 
+def affordable_units(price,budget,fee):
+    if price is None or price<=0 or price+fee(price)>budget:
+        return 0
+    low,high=1,int(budget/price)
+    while low<high:
+        mid=(low+high+1)//2
+        if mid*price+fee(mid*price)<=budget:
+            low=mid
+        else:
+            high=mid-1
+    return low
+
+
 def allocate(snap,capital,cfg,candidates,today=None):
     ranked=today is not None
     p=snap["prices"]
@@ -99,13 +112,7 @@ def allocate(snap,capital,cfg,candidates,today=None):
         if reason:
             excluded.append({'Ticker':s,'Årsak':reason})
             continue
-        low,high=1,int(budget/price)
-        while low<high:
-            mid=(low+high+1)//2
-            if mid*price+fee(mid*price)<=budget:
-                low=mid
-            else:
-                high=mid-1
+        low=affordable_units(price,budget,fee)
         value=low*price
         cost=fee(value)
         cash-=value+cost

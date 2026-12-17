@@ -43,7 +43,7 @@ CHANNELS = {
 }
 UP = r"(?:rise|rises|rose|jump|jumps|surge|surges|climb|climbs|stiger|øker|hopper|skyter i været|steg|økte|klatrer|surged|jumped|climbed|increased|increase|increases)"
 DOWN = r"(?:fall|falls|fell|drop|drops|slump|slumps|slide|slides|faller|synker|stuper|falt|sank|dropped|declined|decline|declines)"
-UNCERTAIN = r"\b(no|might|risk|risks|reportedly|predicted|set to|ventet|anslår|usikker|may|could|would|will|if|forecast\w*|expected|denies|rumou?r\w*|not|never|kan|skal|ventes|dersom|ikke|mulig\w*|avviser|frykter|rykte\w*)\b"
+UNCERTAIN = r"\b(plans?|planned|propos\w*|planlegger|foreslår|forslag|no|might|risk|risks|reportedly|predicted|set to|ventet|anslår|usikker|may|could|would|will|if|forecast\w*|expected|denies|rumou?r\w*|not|never|kan|skal|ventes|dersom|ikke|mulig\w*|avviser|frykter|rykte\w*)\b"
 
 
 @lru_cache(maxsize=4096)
@@ -64,7 +64,15 @@ def channel_event(title):
             m=re.search(r'\b'+re.escape(e.folded(term))+r'\s+('+UP+'|'+DOWN+r')\b',t)
             if m:
                 matches.add((channel,1 if re.fullmatch(UP,m[1]) else -1))
-    return next(iter(matches)) if len(matches)==1 else None
+    if len(matches)!=1:
+        return None
+    event=next(iter(matches))
+    if event[0]=="Halvledere":
+        if owners(title) or not re.search(r"\b(global|worldwide|globale|globalt|verdensbasis)\b",t):
+            return None
+    if event[0]=="Forsvar" and not re.search(r"\b(nato|norway|norwegian|norge|norske|european|europeiske)\b",t):
+        return None
+    return event
 
 
 @lru_cache(maxsize=4096)

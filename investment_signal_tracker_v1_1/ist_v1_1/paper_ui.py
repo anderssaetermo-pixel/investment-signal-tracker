@@ -30,10 +30,10 @@ def show_paper(snap,capital,markets,cfg,rank=None,signal_area=None,details=None)
         return
     if ranked and signal_area is not None:
         from decisions import show_decisions
-        from relative import round_trip
+        from relative import candidate_costs
         with signal_area:
             st.caption(f"Papirportefølje · {capital:,.0f} kr · maks {cfg['max_positions']} aksjer · {cfg['cash_pct']} % reserve")
-            show_decisions(snap,rank,markets,cfg['max_risk'],(trades,excluded),details,costs=round_trip(trades,cfg))
+            show_decisions(snap,rank,markets,cfg['max_risk'],(trades,excluded),details,costs=candidate_costs(trades,cfg,snap,rank,budget))
     a,b,c,d=st.columns(4)
     a.metric("Tekniske kjøpssignaler",count)
     b.metric("Papirposisjoner",len(trades))

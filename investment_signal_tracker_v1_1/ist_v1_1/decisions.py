@@ -146,7 +146,10 @@ def show_decisions(snap,rank,markets,max_risk,proposal=None,details=None,costs=N
         st.caption(" · ".join(f"{r['Ticker']} ({r['Horisont']}, {r['Estimat (pp)']:+.2f} pp)" for _,r in backed.head(6).iterrows()))
     st.caption("Horisont er første periode med støtte i historiske tester. Estimatet er forskjell mot indeks i prosentpoeng før kostnader. Uavklart betyr svak eller utilstrekkelig støtte.")
     if costs:
-        st.caption("Etter kostn. trekker fra anslått kjøp og salg for foreslåtte papirposisjoner ved uendret handelsbeløp. Indeksen er kostnadsfri i sammenligningen.")
+        if not backed.empty:
+            positive=backed[backed["Etter kostn. (pp)"].gt(0)]
+            st.write("**Over indeks etter anslåtte kostnader** · "+(" · ".join(f"{r['Ticker']} ({r['Horisont']}, {r['Etter kostn. (pp)']:+.2f} pp)" for _,r in positive.iterrows()) or "Ingen med positivt nettoestimat"))
+        st.caption("Etter kostn. trekker fra anslått kjøp og salg ved uendret handelsbeløp. Utenfor forslaget brukes hele aksjer som om én plass var ledig. Indeksen er kostnadsfri i sammenligningen.")
     if details:
         links=[(s,item) for s in table.Ticker for item in details.get(s,[]) if item.get("Type")=="Indirekte"]
         groups={}

@@ -55,8 +55,22 @@ class RelativeTests(unittest.TestCase):
             self.assertGreater(impact(s,data[s],now)[0],0)
         self.assertEqual(impact("FRO.OL",data["FRO.OL"],now)[0],0)
         self.assertEqual(channel_event("Aluminum prices surged"),("Aluminium",1))
-        self.assertEqual(channel_event("Forsvarsutgiftene falt"),("Forsvar",-1))
+        self.assertEqual(channel_event("Norske forsvarsutgiftene falt"),("Forsvar",-1))
+        self.assertIsNone(channel_event("Broadcom’s custom AI chip sales surge 270%"))
+        self.assertIsNone(channel_event("Japan Plans Defense Spending Increase Amid US Pressure"))
+        self.assertIsNone(channel_event("Japan defense spending rises"))
+        self.assertEqual(channel_event("Global chip sales rise"),("Halvledere",1))
         self.assertIsNone(channel_event("Aluminum prices may rise"))
         self.assertIsNone(channel_event("Oil prices rise and chip sales rise"))
         self.assertIsNone(channel_event("Byggekostnadene stiger ikke"))
         self.assertTrue(all(set(mapping)<=set(ASSETS) for _,mapping in CHANNELS.values()))
+
+    def test_cost_for_alternative_uses_whole_shares(self):
+        from relative import candidate_costs
+        idx=pd.DatetimeIndex(["2026-12-16"])
+        prices=pd.DataFrame({"EQNR.OL":[100.]},index=idx)
+        snap=dict(prices=prices,quotes=prices)
+        rank=pd.DataFrame([dict(Ticker="EQNR.OL",Signal="Kjøpskandidat",Samlet=11,Dato=idx[0])])
+        cfg=dict(commission=29,commission_bps=0,spread_bps=0)
+        self.assertEqual(candidate_costs(pd.DataFrame(),cfg,snap,rank,128),{})
+        self.assertAlmostEqual(candidate_costs(pd.DataFrame(),cfg,snap,rank,4500)["EQNR.OL"],200*29/4400)

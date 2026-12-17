@@ -91,7 +91,7 @@ def annotate(table,snap,costs=None):
             else:
                 v=supported[0]
                 side,h,point=v["Støtte"],v["Dager"],v["Estimat (pp)"]
-                if costs and r.Ticker in costs:
+                if costs and r.Ticker in costs and r.Handling=="Kjøp":
                     net=point-costs[r.Ticker]
         labels.append((side,f"{h} d" if h else "–",point,net))
     out[["Mot indeks","Horisont","Estimat (pp)","Etter kostn. (pp)"]]=pd.DataFrame(labels,index=out.index)
@@ -106,4 +106,22 @@ def round_trip(trades,cfg):
         if amount>0:
             fee=order_cost(amount,cfg["commission"],cfg["commission_bps"],cfg["spread_bps"])
             costs[symbol]=200*float(fee)/float(amount)
+    return costs
+
+
+def candidate_costs(trades,cfg,snap,rank,budget):
+    """Price each eligible alternative as if one slot were available."""
+    from portfolio_builder import _quote,_money
+    from paper_builder import affordable_units
+    costs=round_trip(trades,cfg)
+    def fee(value):
+        return order_cost(value,cfg["commission"],cfg["commission_bps"],cfg["spread_bps"])
+    for r in rank.itertuples():
+        if r.Ticker in costs or r.Signal!="Kjøpskandidat" or r.Samlet<10:
+            continue
+        price=_quote(r.Ticker,pd.Timestamp(r.Dato),snap["prices"],snap["quotes"])
+        units=affordable_units(price,_money(budget),fee)
+        if units:
+            value=price*units
+            costs[r.Ticker]=200*float(fee(value))/float(value)
     return costs
