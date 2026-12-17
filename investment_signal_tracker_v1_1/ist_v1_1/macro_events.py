@@ -3,7 +3,11 @@ import re
 from datetime import datetime, timezone, timedelta
 from event_engine import folded, parse_time, safe_url
 
-EXPOSURES = {"EQNR.OL": 1, "AKRBP.OL": 1, "VAR.OL": 1, "NAS.OL": -1}
+# Direct producer exposure only; integrated/refining/shipping effects are ambiguous.
+EXPOSURES = dict.fromkeys(("EQNR.OL","AKRBP.OL","VAR.OL","BNOR.OL","DNO.OL",
+                          "XOM","CVX","COP","EOG","TTE.PA","ENI.MI","SHEL.L","BP.L","WDS.AX",
+                          "BZ=F","CL=F","USO"),1)
+EXPOSURES["NAS.OL"]=-1
 QUERY = '("Strait of Hormuz" OR "Hormuz Strait" OR "Hormuzstredet")'
 
 def classify_hormuz(title):
