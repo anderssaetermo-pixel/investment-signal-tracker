@@ -119,7 +119,7 @@ def render(snap,rank,details,adjust,open_page,choose):
                       help="Risikobalansert søker likt risikobidrag fra hver aksje. Risiko og signalstyrke gir sterkere signaler noe mer vekt. Lik fordeling gir samme kjøpsramme per plass.")
     strict=False
     if not adjust:
-        strict=st.toggle("Vis bare aksjer med positiv nettoavkastning og meravkastning i prognosen",key="plan5_strict",
+        strict=st.toggle("Vis bare aksjer med positiv nettoavkastning og meravkastning i prognosen",value=prev.get("strict",False),key="plan5_strict",
                          help="Bare kandidater med begge estimater over null får plass. Svakt testede gruppeanslag kan inngå. Dette kan gi få eller ingen aksjer.")
     with st.expander("Tilpass kostnader, reserve og utvalg"):
         a,b,c=st.columns(3)
@@ -131,17 +131,26 @@ def render(snap,rank,details,adjust,open_page,choose):
         reserve=a.slider("Kontantreserve i %",0,100,prev.get("reserve",10),key="plan5_reserve")
         cap=b.slider("Maks per aksje i %",5,100,prev.get("cap",30),key="plan5_cap")
         sectors=c.number_input("Maks per sektor",1,15,prev.get("sectors",2),key="plan5_sectors")
-        corr=st.checkbox("Unngå aksjer med høy samvariasjon",key="plan5_corr",help="Krever 100 felles dagsavkastninger i NOK for hvert par.")
-        limit=st.slider("Maks korrelasjon",.30,.95,.80,.05,key="plan5_limit") if corr else None
-        omit=[]
+        corr=st.checkbox("Unngå aksjer med høy samvariasjon",value=prev.get("corr",False),key="plan5_corr",help="Krever 100 felles dagsavkastninger i NOK for hvert par.")
+        limit=st.slider("Maks korrelasjon",.30,.95,prev.get("limit",.80),.05,key="plan5_limit") if corr else None
+        selection=prev.get("markets")
+        omit=prev.get("omit",[])
         if not adjust:
-            if len(markets)>1:
-                markets=st.multiselect("Markeder",markets,default=markets,key="plan5_markets")
-            omit=st.multiselect("Utelat selskaper",sorted(s for s in snap["symbols"] if s in ASSETS),
+            if len(markets)>1 or selection is not None:
+                visible=markets
+                defaults=visible if selection is None else [m for m in visible if m in selection]
+                markets=st.multiselect("Markeder",visible,default=defaults,key="plan5_markets")
+                selection=None if set(markets)==set(visible) else markets
+            symbols=sorted(s for s in snap["symbols"] if s in ASSETS)
+            hidden=[s for s in omit if s not in symbols]
+            omit=hidden+st.multiselect("Utelat selskaper",symbols,default=[s for s in omit if s in symbols],
                                 format_func=lambda s:f"{ASSETS[s][0]} · {s}",key="plan5_omit")
         st.button("Gjenopprett standardvalg",on_click=reset)
     st.session_state.plan5_saved=dict(mode=mode,capital=capital,k=n,risk=risk,h=h,fee=fee,rate=rate,spread=spread,
-                                     reserve=reserve,cap=cap,sectors=sectors)
+                                     reserve=reserve,cap=cap,sectors=sectors,corr=corr,
+                                     limit=limit if corr else prev.get("limit",.80),
+                                     strict=prev.get("strict",False) if adjust else strict,
+                                     omit=omit,markets=selection)
     cfg=dict(weighting=mode,max_positions=n,cash_pct=reserve,max_risk=risk,commission=fee,commission_bps=round(rate*100,5),
              spread_bps=round(spread*100,5),sectors_limit=sectors,max_position_pct=cap)
     if limit is not None:
