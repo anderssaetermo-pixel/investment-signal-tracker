@@ -5,6 +5,7 @@ import pandas as pd
 from portfolio_builder import _quote, _money, order_cost, HORIZON_DAYS
 from trade_signals import universe, calculate, board, RULE
 from tracker import ASSETS
+from issuer import issuer
 
 
 def explain(rank,markets,horizons,audit):
@@ -107,6 +108,8 @@ def allocate(snap,capital,cfg,candidates,today=None):
             reason="Mangler sluttkurs på signaldato"
         elif price+fee(price)>budget:
             reason="For lite per posisjon inklusive gebyr"
+        elif any(issuer(x["Ticker"])==issuer(s) for x in rows):
+            reason="Samme selskap er allerede valgt"
         elif sectors[sector]>=cfg['sectors_limit']:
             reason="Sektorgrense"
         elif len(rows)>=k:

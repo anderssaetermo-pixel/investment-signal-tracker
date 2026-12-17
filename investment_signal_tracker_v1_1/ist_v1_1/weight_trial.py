@@ -5,9 +5,11 @@ import streamlit as st
 from position_weights import MODES
 from research import replay,comparable_oslo,HOLD
 from tracker import ASSETS
+from issuer import exclusions
 
 
 def compare(snap,capital,cfg,periods,step,omit,progress=None):
+    omit=exclusions(omit)
     names=[s for s in snap["symbols"] if s in ASSETS and ASSETS[s][1]=="Oslo Børs" and s not in omit]
     prices,chosen,excluded=comparable_oslo(snap["prices"],snap["quotes"],names,periods*step,snap["unadjusted"])
     if len(chosen)<2:

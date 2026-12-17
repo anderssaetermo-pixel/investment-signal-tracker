@@ -58,3 +58,17 @@ class PlanTests(unittest.TestCase):
         self.assertEqual((info["positive"],info["robust"],info["supported"],info["missing"]),(2,1,1,1))
         self.assertEqual(info["sector"],"A")
         self.assertAlmostEqual(info["share"],2/3)
+
+class IssuerTests(unittest.TestCase):
+    def test_share_classes(self):
+        case=PlanTests()
+        case.setUp()
+        symbols=["ODF.OL","ODFB.OL","WWI.OL"]
+        case.rank["Ticker"]=symbols
+        case.snap["prices"].columns=symbols
+        case.snap["risk"]=dict(zip(symbols,case.snap["risk"].values()))
+        case.cfg["sectors_limit"]=3
+        self.assertEqual(case.build()["trades"].Ticker.tolist(),[symbols[0],symbols[2]])
+        self.assertEqual(case.build(omit=[symbols[1]])["trades"].Ticker.tolist(),symbols[2:])
+        case.snap["unadjusted"]=[symbols[0]]
+        self.assertEqual(case.build()["trades"].Ticker.tolist(),symbols[1:])

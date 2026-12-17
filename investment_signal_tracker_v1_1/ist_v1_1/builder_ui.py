@@ -144,7 +144,8 @@ def render(snap,rank,details,adjust,open_page,choose):
             symbols=sorted(s for s in snap["symbols"] if s in ASSETS)
             hidden=[s for s in omit if s not in symbols]
             omit=hidden+st.multiselect("Utelat selskaper",symbols,default=[s for s in omit if s in symbols],
-                                format_func=lambda s:f"{ASSETS[s][0]} · {s}",key="plan5_omit")
+                                format_func=lambda s:f"{ASSETS[s][0]} · {s}",key="plan5_omit",
+                                help="Gjelder også tilknyttede aksjeklasser og noteringer som modellen kjenner til.")
         st.button("Gjenopprett standardvalg",on_click=reset)
     st.session_state.plan5_saved=dict(mode=mode,capital=capital,k=n,risk=risk,h=h,fee=fee,rate=rate,spread=spread,
                                      reserve=reserve,cap=cap,sectors=sectors,corr=corr,

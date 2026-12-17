@@ -4,6 +4,7 @@ import pandas as pd
 from paper_builder import ranked_paper
 from relative import candidate_costs
 from tracker import ASSETS
+from issuer import exclusions
 
 
 def evaluate(f,fee_pp):
@@ -14,6 +15,7 @@ def evaluate(f,fee_pp):
 
 
 def propose(snap,rank,capital,markets,cfg,today,estimates,h,strict=False,omit=()):
+    omit=exclusions(omit)
     pool=rank[rank.Marked.isin(markets)&rank.Ticker.isin(ASSETS)&rank.Signal.eq("Kjøpskandidat")].copy()
     selection=dict(cfg,weighting="equal")
     initial=ranked_paper(snap,rank,markets,capital,selection,today)
