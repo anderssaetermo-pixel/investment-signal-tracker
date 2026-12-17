@@ -10,7 +10,7 @@ from tracker import ASSETS, screen, stats, features
 from risk_engine import enrich
 from portfolio_builder import build_proposal, evaluate_candidates, order_cost
 
-VERSION = "4.17"
+VERSION = "5.3.1"
 BUILDER = "Modell med usikkerhetsfilter"
 RANKED = "Rangert uten nyheter"
 BUFFER = "Lavere handelsaktivitet"
@@ -207,7 +207,10 @@ def comparable_oslo(prices,quotes,symbols,span,unadjusted=()):
     return prices.loc[panel.index[0]:panel.index[-1]],[s for s in symbols if s not in excluded],excluded
 
 
-def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=None, volumes=None, annual_cash=0., ranked=False):
+def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=None, volumes=None, annual_cash=0., ranked=False, compare_weights=False):
+    from position_weights import MODES
+    if compare_weights and not ranked:
+        raise ValueError("Vekttest krever rangering.")
     if not 0<=annual_cash<=.5:
         raise ValueError("Ugyldig kontantrente.")
     if not symbols or len(set(symbols))!=len(symbols) or any(ASSETS[s][1]!='Oslo Børs' for s in symbols):
@@ -232,7 +235,12 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
         raise ValueError("Stort avvik i justeringsfaktor. Kontroller selskapshendelser.")
     primary=RANKED if ranked else BUILDER
     variants=(BUFFER,SLOW,FILLED,MOM63) if ranked else ()
-    books={name:(float(capital),{}) for name in (primary,*variants,*STRATEGIES[1:])}
+    references=STRATEGIES[1:]
+    if compare_weights:
+        primary=MODES["equal"]
+        variants=(MODES["risk"],MODES["tilt"])
+        references=(HOLD,CASH)
+    books={name:(float(capital),{}) for name in (primary,*variants,*references)}
     cash_path={name:[] for name in books}
     ledger=[]; rows=[]; audits=[]; decisions=[]; pending={}
     for i in range(start,len(p)):
@@ -258,7 +266,13 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
         pending[primary]=dict(zip(plan['trades'].Ticker,plan['trades'].Antall))
         decisions.append(dict(Dato=str(day.date()),Mål=pending[primary],
                               Utelatt=plan['excluded'].to_dict('records')))
-        if ranked:
+        if compare_weights:
+            for mode in ("risk","tilt"):
+                variant=MODES[mode]
+                trades=ranked_targets(prices,quotes,symbols,day,row[variant],dict(cfg,weighting=mode),volumes,inputs)["trades"]
+                pending[variant]=dict(zip(trades.Ticker,trades.Antall))
+            decisions[-1]["Varianter"]={v:pending[v] for v in variants}
+        elif ranked:
             held={s:n for s,n in books[BUFFER][1].items() if n>0}
             for variant in (BUFFER,SLOW,FILLED):
                 if variant==SLOW and (i-start)%(3*step):
@@ -271,7 +285,7 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
                 pending[variant]=target
             pending[MOM63]=reference(MOM63,p.iloc[:i+1],px,row[MOM63],cfg)
             decisions[-1]["Varianter"]={v:pending[v] for v in variants if v in pending}
-        for name in STRATEGIES[1:]:
+        for name in references:
             if name!=HOLD or i==start:
                 pending[name]=reference(name,p.iloc[:i+1],px,row[name],cfg)
         if progress:
@@ -320,7 +334,7 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
     code=hashlib.sha256()
     for file in ['research.py','tracker.py','risk_engine.py','portfolio_builder.py','validation.py','paper_builder.py','position_weights.py','news_assessment.py']:
         code.update(Path(__file__).with_name(file).read_bytes())
-    manifest=dict(version=VERSION,strategy=primary,index_return=index_return,entry=str(curve.index[1].date()),code=code.hexdigest(),data=digest.hexdigest(),symbols=symbols,
+    manifest=dict(version=VERSION,compare_weights=compare_weights,strategy=primary,index_return=index_return,entry=str(curve.index[1].date()),code=code.hexdigest(),data=digest.hexdigest(),symbols=symbols,
                   start=str(curve.index[0].date()),end=str(curve.index[-1].date()),
                   periods=periods,step=step,capital=capital,settings=cfg,annual_cash=annual_cash,sklearn=sklearn.__version__,
                   pandas=pd.__version__,numpy=np.__version__,decisions=decisions,models=audits)

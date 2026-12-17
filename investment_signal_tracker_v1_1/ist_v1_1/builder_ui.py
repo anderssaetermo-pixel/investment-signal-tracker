@@ -234,4 +234,7 @@ def render(snap,rank,details,adjust,open_page,choose):
         if rows:
             selected=st.selectbox("Undersøk et selskap",[r["Ticker"] for r in rows],format_func=lambda s:ASSETS[s][0])
             st.button("Åpne selskapsanalyse",on_click=choose,args=(selected,))
+    if "Oslo Børs" in markets:
+        from weight_trial import render as render_trial
+        render_trial(snap,capital,cfg,omit)
     st.button("Se alle signaler",on_click=open_page,args=("Signaler",))

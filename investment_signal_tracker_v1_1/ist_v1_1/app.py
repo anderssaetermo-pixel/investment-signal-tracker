@@ -175,7 +175,17 @@ def salmon_data():
 def demo_prices(symbols):
     idx=pd.bdate_range(end=pd.Timestamp(dt.date.today())-pd.Timedelta(days=1),periods=2520)
     rng=np.random.default_rng(923)
-    prices=pd.DataFrame({sym:100*np.exp(np.cumsum(rng.normal(.0003,.012,len(idx)))) for sym in symbols},index=idx)
+    # Vary simulated sector exposure and idiosyncratic volatility across assets.
+    common=rng.standard_normal(len(idx))
+    groups={}
+    prices={}
+    for i,sym in enumerate(symbols):
+        sector=ASSETS.get(sym,(None,None,None,sym))[3]
+        if sector not in groups:
+            groups[sector]=rng.standard_normal(len(idx))
+        noise=.004*common+.005*groups[sector]+(.005+.002*(i%7))*rng.standard_normal(len(idx))
+        prices[sym]=100*np.exp(np.cumsum(.0003+noise))
+    prices=pd.DataFrame(prices,index=idx)
     volume=pd.DataFrame({sym:rng.integers(10000,200000,len(idx)) for sym in symbols},index=idx)
     opening=prices.shift(1).fillna(prices)*rng.lognormal(0,.003,prices.shape)
     return prices,volume,prices.copy(),opening
@@ -214,7 +224,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v5.3  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v5.3.1  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
