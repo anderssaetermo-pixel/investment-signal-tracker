@@ -1,4 +1,24 @@
-# Investment Signal Tracker 4.13.1
+# Investment Signal Tracker 4.14
+
+## Rangert papirforslag
+
+Velg **Bygg portefølje**. Standardmetoden bruker tekniske kjøpskandidater rangert etter samlet poengsum, inkludert aktive nyheter. Det kreves minst 10 poeng, justerte kurser, sluttkurs fra en av de fire siste kalenderdagene før i dag, NOK-risiko og medianomsetning på minst 1 mill. NOK (minst 15 av de siste 20 observasjonene). Dette er valgte grenser for papirtesting. Metoden er ikke historisk validert og estimerer ingen gevinstsannsynlighet.
+
+Kapital etter reserve deles på maksimalt antall posisjoner. Hver plass begrenses i tillegg av maksimal posisjonsvekt, kurtasje, valutakostnad og spread. Hele enheter, sektorgrense og risikogrense gjelder. Referanseprisen er siste tilgjengelige sluttkurs omregnet til NOK. Vurder på nytt etter fem handelsdager. Ingen automatisk handel.
+
+Trend følger den separate Oslo-regelen fra Kjøp og salg. Modellen med usikkerhetsfilter beholder statistikkravene og kan gi null forslag. Demokurser er tilfeldig generert med fast startverdi og kan ikke brukes til å lagre en reell portefølje.
+
+## Åpning og slutt
+
+Appen og skriptet bruker samme uoffisielle Yahoo Finance-kilde via yfinance. Det gjøres ett nytt forsøk i mindre grupper for manglende eller ufullstendige serier. Dagens dato i UTC er utelatt. Åpning og slutt er leverandørens Open og Close i noteringsenheten. Adj Close brukes til avkastning og signaler. En manglende åpningskurs erstattes aldri med forrige sluttkurs.
+
+Fra mappen med app.py etter installasjon av requirements.txt kan du kjøre
+
+```bash
+python daily_prices.py --market "Oslo Børs" --period 5y --output oslo.csv
+```
+
+Under Dagskurser kan du eksportere en tilsvarende CSV fra appen. Velg samme marked og last inn CSV under Skannerinnstillinger før du skanner på nytt. Fjern filen for å gå tilbake til nettdata. Siste kursdag kan variere. En gammel fil gir ingen ferske signaler. Oppbevar filene privat. Filene er ikke signert. Ingen permanent serverlagring eller tidsstyrt kjøring er nødvendig.
 
 ## Nyhetsvektet vurdering
 
@@ -47,9 +67,9 @@ Skann Oslo Børs med 5 eller 10 års historikk, sett filtre i Porteføljebygger 
 - **Historisk simulering**: månedlig rebalansering, 10 000 kr startverdi, juster kurtasje og spread/valutakostnad. Brøkdeler av aksjer antas mulig. Futures ekskludert.
 - **Modellkontroll**: logistisk regresjon med walk-forward og historisk basisrate; sannsynlighet skjules når Brier-score ikke slår basisraten. **Papirlogg**: eksporter og importer tidsstemplet CSV.
 
-## Porteføljebygger
+## Porteføljebygger med usikkerhetsfilter
 1. Velg Oslo Børs eller ønskede markeder og helst 5–10 års historikk. Skann markedet.
-2. Trykk **Bygg portefølje**. Sett ønsket kapital i NOK, maks antall posisjoner og øvrige filtre.
+2. Trykk **Bygg portefølje** og velg **Modell med usikkerhetsfilter**. Sett ønsket kapital i NOK, maks antall posisjoner og øvrige filtre.
 3. Trykk **Beregn oppside og bygg portefølje**. For hver tekniske kjøpskandidat testes logistisk regresjon med walk-forward separat i 5, 21 og 63 handelsdager. Kursene konverteres til NOK; bare modeller som slår historisk basisrate på Brier-score, har minst 100 testobservasjoner og når valgt minimumssannsynlighet, brukes. Ingen ekstern AI-tjeneste.
 4. Endre kapital, tidshorisont, risikogrense, risikofradrag, vektingsstyrke, maksvekt per posisjon og øvrige filtre uten ny modelltrening. Siste skann må være fersk; reskanning nullstiller modellene.
 5. Les risikomomenter per handel og eksporter en hypotetisk kjøpsliste til CSV.

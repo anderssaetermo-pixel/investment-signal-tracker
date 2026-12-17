@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 import yfinance as yf
+import daily_prices as daily
 from tracker import ASSETS,FX,FX_CROSS,RELATED,REGIONS,screen,features,fundamental,to_nok,portfolio,probability,lag_study,commodity_equity_lag
 
 from portfolio_builder import build_proposal, evaluate_candidates, HORIZONS, HORIZON_DAYS
@@ -90,29 +91,8 @@ def oslo_only():
     st.session_state.market_groups=["Oslo Børs"]
     st.session_state.scan_requested=True
 @st.cache_data(ttl=3600,show_spinner=False,max_entries=8)
-def prices_for(symbols,period):
-    raw=yf.download(list(symbols),period=period,interval="1d",auto_adjust=False,group_by="ticker",threads=4,progress=False,timeout=15)
-    if raw is None or raw.empty: return pd.DataFrame(),pd.DataFrame(),pd.DataFrame()
-    def extract(field):
-        acc={}
-        if isinstance(raw.columns,pd.MultiIndex):
-            for sym in symbols:
-                if (sym,field) in raw.columns: acc[sym]=raw[(sym,field)]
-                elif (field,sym) in raw.columns: acc[sym]=raw[(field,sym)]
-        elif len(symbols)==1 and field in raw: acc[symbols[0]]=raw[field]
-        df=pd.DataFrame(acc)
-        if len(df):
-            df.index=pd.to_datetime(df.index,utc=True).tz_convert(None).normalize()
-            df=df[~df.index.duplicated(keep="last")].sort_index().dropna(how="all")
-            df=df[df.index<pd.Timestamp(dt.datetime.now(dt.timezone.utc).date())]
-        return df
-    quoted=extract("Close"); adj=extract("Adj Close")
-    # Fallback to raw close only when an entire adjusted series is missing (not mixed day by day).
-    prices=adj.copy()
-    prices.attrs["unadjusted"]=[s for s in quoted if s not in adj or not adj[s].notna().any()]
-    for sym in quoted:
-        if sym not in prices or prices[sym].notna().sum()==0: prices[sym]=quoted[sym]
-    return prices,extract("Volume"),quoted
+def prices_for(symbols,period,until):
+    return daily.fetch(symbols,period,until=until)
 
 @st.cache_data(ttl=21600,show_spinner=False,max_entries=150)
 def info_for(symbol):
@@ -183,7 +163,8 @@ def demo_prices(symbols):
     rng=np.random.default_rng(923)
     prices=pd.DataFrame({sym:100*np.exp(np.cumsum(rng.normal(.0003,.012,len(idx)))) for sym in symbols},index=idx)
     volume=pd.DataFrame({sym:rng.integers(10000,200000,len(idx)) for sym in symbols},index=idx)
-    return prices,volume,prices.copy()
+    opening=prices.shift(1).fillna(prices)*rng.lognormal(0,.003,prices.shape)
+    return prices,volume,prices.copy(),opening
 
 PAGES=["Markedsoversikt","Kjøp og salg","Oslo Børs","Porteføljebygger","Min portefølje","Nyheter","Værradar","Instrument","Risiko","Selskaper","Datadrivere","Vær og lag","Portefølje","Modellkontroll","Papirlogg"]
 PAGE_NAMES={"Portefølje":"Historisk simulering","Nyheter":"Nyheter og hendelser","Vær og lag":"Historisk vær- og laganalyse"}
@@ -194,7 +175,7 @@ with st.sidebar:
     st.markdown('<div class="ist-brand"><span class="ist-logo"><i style="height:38%"></i><i style="height:68%"></i><i style="height:100%"></i></span>Investment<br>Signal Tracker</div>',unsafe_allow_html=True)
     core={"Markedsoversikt":"dashboard","Kjøp og salg":"show_chart","Porteføljebygger":"tune","Min portefølje":"account_balance_wallet"}
     for page,icon in core.items():
-        st.button(page,icon=f":material/{icon}:",key=f"nav_{page}",type="primary" if tab==page else "tertiary",on_click=open_page,args=(page,),width="stretch")
+        st.button(page,icon=f":material/{icon}:",key=f"nav_{page}",type="primary" if tab==page else "tertiary",on_click=launch if page=="Porteføljebygger" else open_page,args=(page,),width="stretch")
     with st.expander("Flere verktøy",expanded=tab not in core):
         for page in PAGES:
             if page not in core:
@@ -203,6 +184,7 @@ with st.sidebar:
     groups=st.multiselect("Markeder",MARKETS,default=["Oslo Børs"],key="market_groups")
     with st.expander("Skannerinnstillinger"):
         period=st.selectbox("Kurshistorikk",["2y","5y","10y"],index=1,help="Velg 10 år for 63-dagersfilteret. 2 år er kun til teknisk analyse.")
+        archive=st.file_uploader("Valgfri dagskursfil (CSV)",type=["csv"],help="Brukes ved neste skann i stedet for netthenting. Fjern filen for å hente kurser på nytt.")
         custom=st.text_input("Ekstra symboler (maks 10)",placeholder="F.eks. OR.PA, MAERSK-B.CO")
     extra=list(dict.fromkeys(x.strip().upper() for x in custom.split(",") if x.strip() and len(x.strip())<=20 and all(c.isalnum() or c in ".-^=" for c in x.strip())))[:10]
     symbols=list(dict.fromkeys([sym for sym,a in ASSETS.items() if a[1] in groups]+extra))
@@ -212,7 +194,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v4.13.1  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v4.14  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -225,7 +207,7 @@ if tab=="Værradar":
     render_weather_page(st.session_state.get("market_snapshot"))
     st.stop()
 
-refresh=side_refresh or st.session_state.pop("scan_requested",False)
+refresh=st.session_state.pop("scan_requested",False) or side_refresh
 home=st.session_state.get("market_snapshot") is None and tab=="Markedsoversikt"
 if home:
     landing()
@@ -241,7 +223,7 @@ if tab in ("Markedsoversikt","Oslo Børs") or st.session_state.get("market_snaps
     refresh=main1.button("Skann valgte markeder",icon=":material/radar:",type="primary",width="stretch",key="main_refresh") or refresh
     main2.button("Se signaler",icon=":material/show_chart:",width="stretch",on_click=launch,args=("Kjøp og salg",),key="quick_signals")
     main3.button("Bygg portefølje",icon=":material/add_circle:",width="stretch",on_click=launch,args=("Porteføljebygger",))
-if "market_snapshot" not in st.session_state or (st.session_state.market_snapshot is not None and not {"risk","volumes","unadjusted"}.issubset(st.session_state.market_snapshot)): st.session_state.market_snapshot=None
+if "market_snapshot" not in st.session_state or (st.session_state.market_snapshot is not None and not {"risk","volumes","unadjusted","opening"}.issubset(st.session_state.market_snapshot)): st.session_state.market_snapshot=None
 if refresh or demo:
     st.session_state.signal_refresh_failed=True
     if not symbols: st.error("Velg minst ett marked eller ticker.")
@@ -254,12 +236,17 @@ if refresh or demo:
         query=tuple(dict.fromkeys(symbols+fx_symbols+list(MACROS)+benchmarks+["VT","SPY"]))
         try:
             with st.spinner("Henter kurser og beregner signaler …"):
-                p,volumes,quoted=demo_prices(query) if demo else prices_for(query,period)
+                if demo:
+                    p,volumes,quoted,opening=demo_prices(query)
+                else:
+                    bars=(daily.read_csv(archive.getvalue(),query) if archive is not None else
+                          prices_for(query,period,daily.cutoff()))
+                    p,volumes,quoted,opening=daily.matrices(bars)
                 if p.empty: raise ValueError("Datakilden svarte uten kurser.")
                 ranked,errors=screen(p,symbols)
                 if ranked.empty: raise ValueError("Ingen instrumenter hadde nok fersk historikk.")
                 ranked,risk=enrich(p,volumes,ranked,quoted)
-                st.session_state.market_snapshot={"prices":p,"volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
+                st.session_state.market_snapshot={"prices":p,"opening":opening,"source":"Demo" if demo else "CSV" if archive is not None else "Yahoo Finance","volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
                 st.session_state.signal_refresh_failed=False
                 if include_news and not demo:
                     refresh_news(symbols)
@@ -268,7 +255,7 @@ if refresh or demo:
                 st.session_state.pop("replay_result",None)
                 st.session_state.pop('weather_snapshot',None)
         except Exception as e:
-            st.error(f"Oppdatering mislyktes: {e}. Eventuell tidligere analyse er beholdt.")
+            st.error("Oppdatering mislyktes. Kontroller dagskursfilen og markedsvalget." if archive is not None else f"Oppdatering mislyktes: {e}. Eventuell tidligere analyse er beholdt.")
 snap=st.session_state.market_snapshot
 if snap is None:
     if home:
@@ -310,6 +297,27 @@ st.caption(f"Oppdatert {snap['time']} UTC · {len(rank)}/{len(snap['symbols'])} 
 if len(rank)<len(snap["symbols"])*.85:
     st.warning(f"Ufullstendig datadekning ({len(rank)}/{len(snap['symbols'])}). Yahoo kan begrense antall forespørsler. Ikke tolk listen som full markedsskanning; prøv senere eller velg ett mindre utvalg.")
 if symbols!=snap["symbols"]: st.info("Markedsvalget er endret; skann igjen for å bruke det nye utvalget.")
+if tab in ("Markedsoversikt","Oslo Børs","Porteføljebygger","Instrument"):
+    with st.expander(f"Dagskurser · åpning og slutt · {snap['source']}"):
+        close=snap["quotes"]
+        opening=snap["opening"]
+        latest=[]
+        for s in snap["symbols"]:
+            day=close[s].last_valid_index() if s in close else None
+            o=opening.at[day,s] if day is not None else None
+            c=close.at[day,s] if day is not None else None
+            latest.append({"Ticker":s,"Dato":day.date() if day is not None else None,
+                           "Åpning":o,"Slutt":c,"Endring":c/o-1 if pd.notna(o) and o>0 else None,
+                           "Status":snap["errors"].get(s,"Ujustert" if s in snap["unadjusted"] else "Mangler åpning" if pd.isna(o) else "OK")})
+        pairs=sum(pd.notna(r["Åpning"]) and pd.notna(r["Slutt"]) for r in latest)
+        st.caption(f"{pairs}/{len(latest)} med åpnings- og sluttkurs på siste tilgjengelige kursdag. Lokal noteringsenhet. Dagens kurs utelates.")
+        st.dataframe(pd.DataFrame(latest),hide_index=True,column_config={"Endring":st.column_config.NumberColumn(format="percent")})
+        if not is_demo:
+            export={s:pd.DataFrame({"Open":opening[s],"Close":close[s],
+                       "Adj Close":p[s] if s not in snap["unadjusted"] else np.nan,
+                       "Volume":snap["volumes"][s]}).dropna(subset=["Close","Adj Close"],how="all") for s in close}
+            st.download_button("Last ned dagskurser (CSV)",daily.to_csv(export),"daily_prices.csv","text/csv")
+            st.caption("Filen kan åpnes under Skannerinnstillinger. Ved import brukes kun filens historikk. Nyheter hentes separat.")
 if tab=="Kjøp og salg":
     from signal_ui import show_signals
     if st.session_state.get("signal_refresh_failed",False):
@@ -648,8 +656,18 @@ elif tab=="Vær og lag":
 elif tab=="Porteføljebygger":
     st.subheader("Porteføljebygger")
     from paper_builder import explain, show_paper
-    mode=st.radio("Metode",["Modell med usikkerhetsfilter","Trend · papirportefølje (Oslo)"],horizontal=True)
-    is_paper=mode.startswith("Trend")
+    mode=st.radio("Metode",["Rangert papirforslag","Trend · papirportefølje (Oslo)","Modell med usikkerhetsfilter"],horizontal=True)
+    ranked_mode=mode.startswith("Rangert")
+    is_paper=ranked_mode or mode.startswith("Trend")
+    if ranked_mode:
+        st.caption("Forslaget beregnes automatisk. Juster beløp eller grenser for å se nye antall. Nyheter inngår når de er aktive.")
+        if not is_demo:
+            describe(feeds)
+            if include_news and st.button("Oppdater nyheter i forslaget"):
+                refresh_news(snap["symbols"])
+                st.rerun()
+    elif not is_paper:
+        st.caption("Den strenge modellen kan returnere null kjøp, også med tilfeldige demokurser. Velg Rangert papirforslag for et alternativ.")
     if st.session_state.get("signal_refresh_failed",False) or snap["symbols"]!=symbols:
         st.warning("Oppdater kursene for valgt marked før du bygger porteføljen.")
         st.stop()
@@ -670,7 +688,7 @@ elif tab=="Porteføljebygger":
             sector_cap=c.slider("Maks kjøp per sektor",1,15,2,key="builder_sector")
             if is_paper:
                 horizons,risk_weight,min_prob,weight_exponent=[],0,50,0
-                st.caption("Kun Oslo Børs. Lik vekting og oppfølging til salgssignal.")
+                st.caption("Lik budsjettramme per plass. Ingen automatisk handel." if ranked_mode else "Kun Oslo Børs. Lik vekting og oppfølging til salgssignal.")
                 a,b=st.columns(2)
             else:
                 horizons=st.multiselect("Ønskede tidshorisonter",HORIZONS,default=HORIZONS,key="builder_horizons")
@@ -694,7 +712,7 @@ elif tab=="Porteføljebygger":
             horizons=horizons,risk_weight=risk_weight/100,min_probability=min_prob/100,
             max_position_pct=max_position_pct,weight_exponent=weight_exponent)
         if is_paper:
-            show_paper(snap,capital,chosen_markets,settings)
+            show_paper(snap,capital,chosen_markets,settings,rank if ranked_mode else None)
             st.stop()
         st.session_state.research_settings=settings
         st.session_state.research_capital=capital
