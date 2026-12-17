@@ -1,0 +1,56 @@
+#desk{--fg:#edf4fa;--dim:#9bb1c8;--line:#233447;--sea:#59e5c4;--bg:#101e2d;--red:#ff8d9f;--gold:#f4c87a;color:var(--fg);font:14px/1.45 "Inter","Source Sans 3",system-ui,sans-serif;font-variant-numeric:tabular-nums;container-type:inline-size}
+#desk *{box-sizing:border-box}
+header,.tools,.tabs,.stock,.hrow,.meta,.line,.index,.filter,.detail{display:flex;align-items:center;gap:10px}
+header,.meta,.hrow{justify-content:space-between}
+header{padding:8px 0 24px}
+small,.sub,.key,.meta{color:var(--dim);font-size:12px}
+.key,th{text-transform:uppercase;font-size:11px;letter-spacing:1.1px;font-weight:650}
+.key{color:var(--sea);display:flex;align-items:center;gap:9px}
+.key:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sea);box-shadow:0 0 0 4px #59e5c415}
+h1{font-size:clamp(30px,4cqw,42px);letter-spacing:-1.8px;line-height:1.16;margin:7px 0;font-weight:710}
+.index{gap:22px;padding:12px 18px;background:linear-gradient(112deg,#112538,#101f32);border:1px solid var(--line);border-radius:16px}
+.index strong{font-size:21px;display:block;letter-spacing:-.6px}
+button,input,select{font:inherit;color:inherit;min-height:40px;border-radius:10px;background:var(--bg);border:1px solid #2a4055;padding:8px 12px;cursor:pointer;max-width:100%}
+button:hover,select:hover{border-color:var(--sea)}
+:focus-visible{outline:2px solid var(--sea);outline-offset:1px}
+.tools{margin-bottom:16px;flex-wrap:wrap}
+input{cursor:text;flex:1;min-width:175px;padding-left:16px}
+input::placeholder{color:#93a9be}
+select{font-size:13px}
+.build{background:#53e1bf;color:#092723;font-weight:700;border:none}
+.tabs{gap:4px;flex-wrap:wrap}
+.tabs button{background:none;border-color:transparent;color:var(--dim);font-size:13px;font-weight:600;min-height:34px;padding:6px 10px}
+.tabs b{font-size:11px;margin-left:7px;opacity:.82}
+.tabs .active{color:#a2f6e5;background:#133638;border-color:#20615a}
+.tabs button:hover{color:white}
+.meta{margin:12px 0;flex-wrap:wrap}
+.wrap{border-radius:16px;border:1px solid var(--line);overflow:auto;max-height:680px;background:#0e1b29}
+table{width:100%;border-collapse:separate;border-spacing:0;text-align:right;font-size:13px}
+th{position:sticky;top:0;background:#142537;color:#a9c1d4;z-index:1;white-space:nowrap;letter-spacing:.65px;font-size:10px}
+th,td{padding:12px 13px;vertical-align:middle}
+th:first-child,td:first-child,td:nth-child(2),th:nth-child(2){text-align:left}
+td{border-top:1px solid var(--line)}
+tr.main{cursor:pointer}
+tr.main:hover,tr.open{background:#152c3d}
+.stock{font-weight:700;font-size:14px}
+.stock em{font-style:normal;color:var(--dim);font-size:16px;width:10px}
+.sub{font-weight:400;max-width:175px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.up,.buy{color:var(--sea)}
+.down,.sell{color:var(--red)}
+.hold{color:var(--gold)}
+.badge{font-weight:680;display:inline-block;white-space:nowrap;font-size:12px;padding:4px 10px;border:1px solid color-mix(in srgb,currentColor 24%,transparent);background:color-mix(in srgb,currentColor 9%,transparent);border-radius:20px}
+td small{display:block;font-size:11px}
+td:not(:first-child){white-space:nowrap}
+.line{justify-content:flex-end}
+.bar{width:48px;height:5px;border-radius:6px;overflow:hidden;background:#263c51}
+.bar i{display:block;height:100%;border-radius:6px;background:#91a7c0}
+.bar i.good{background:var(--sea)}
+.detail{padding:8px 16px 12px;gap:20px;justify-content:space-between;flex-wrap:wrap}
+.note{color:#bed0e0;max-width:650px;line-height:1.65}
+.note b{color:white}
+.empty{text-align:center;padding:36px;color:var(--dim)}
+label{cursor:pointer;display:flex;align-items:center;gap:6px}
+input[type=checkbox]{min-width:0;min-height:0;accent-color:var(--sea)}
+@container(max-width:940px){.extra{display:none}th,td{padding:11px 8px}.bar{width:35px}.index svg{width:90px}.sub{max-width:124px}}
+@container(max-width:730px){.medium,.bar,.index svg{display:none}.index{padding:9px 12px}.index strong{font-size:16px}.tools{gap:6px}.tools>*{flex:1 1 40%;min-width:0}.tools input{flex-basis:100%}th,td{padding:10px 6px}.tabs button{padding:5px 6px}.tabs b{margin-left:4px}.stock{gap:4px}.detail{padding:5px}.index{gap:6px}header{padding-bottom:14px}}
+@container(max-width:510px){.wide,.index{display:none}.stock{font-size:13px}.sub{max-width:90px}.badge{padding:3px 6px;font-size:11px}.tabs{gap:0}th{font-size:9px}td{font-size:12px}.detail{font-size:13px}.wrap{max-height:590px}}

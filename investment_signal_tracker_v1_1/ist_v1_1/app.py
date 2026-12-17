@@ -12,6 +12,7 @@ import pandas as pd
 import streamlit as st
 import yfinance as yf
 import daily_prices as daily
+from oslo_list import MAIN, GROWTH, EXPAND, EXTRA, VENUE
 from tracker import ASSETS,FX,FX_CROSS,RELATED,REGIONS,screen,features,fundamental,to_nok,portfolio,probability,lag_study,commodity_equity_lag
 
 from portfolio_builder import build_proposal, evaluate_candidates, HORIZONS, HORIZON_DAYS
@@ -24,16 +25,16 @@ from risk_engine import BENCHMARKS, BENCHMARK_NAMES, benchmark_for, enrich, risk
 
 st.set_page_config(page_title="Investment Signal Tracker",page_icon="📈",layout="wide")
 st.markdown("""<style>
-[data-testid="stMainBlockContainer"]{max-width:1280px;padding:4.4rem 3rem 3rem}
+[data-testid="stMainBlockContainer"]{max-width:1280px;padding:3.9rem 2rem 3rem}
 [data-testid="stSidebar"]{border-right:1px solid #8799ac38}
 [data-testid="stSidebar"] [data-testid="stVerticalBlock"]{gap:.52rem}
 [data-testid="stSidebar"] [data-testid="stButton"] button{justify-content:flex-start;text-align:left;padding:.45rem .85rem}
 [data-testid="stButton"] button,[data-testid="stDownloadButton"] button{border-radius:11px;min-height:42px;font-weight:600}
-[data-testid="stButton"] button[kind="primary"]{background:#087668;color:white;border:1px solid #087668}
+[data-testid="stButton"] button[kind="primary"]{background:#175348;color:#bff9e7;border:1px solid #287a69}
 [data-testid="stButton"] button[kind="primary"]:hover{background:#055b53}
-[data-testid="stMetric"]{background:#ffffff;border:1px solid #e0e7ed;border-radius:16px;padding:16px 18px;box-shadow:0 4px 14px #14345006;color:#142d42}
+[data-testid="stMetric"]{background:var(--secondary-background-color);border:1px solid #8799ac38;border-radius:16px;padding:16px 18px;box-shadow:0 4px 14px #14345006;color:inherit}
 [data-testid="stMetricValue"]{font-size:1.72rem;font-weight:700;letter-spacing:-.035em}
-[data-testid="stMetricLabel"] p{color:#50657a;font-weight:550}
+[data-testid="stMetricLabel"] p{color:inherit;font-weight:550}
 [data-testid="stDataFrame"]{border:1px solid #8799ac38;border-radius:12px;overflow:hidden}
 [data-testid="stRadio"] [role="radiogroup"]{flex-wrap:wrap;gap:6px 14px}
 h1,h2,h3{letter-spacing:-.035em}
@@ -172,42 +173,48 @@ def salmon_data():
     return out.sort_index(),str(j.get("updated","Ukjent"))
 
 def demo_prices(symbols):
-    idx=pd.bdate_range(end=pd.Timestamp(dt.date.today())-pd.Timedelta(days=1),periods=1500)
+    idx=pd.bdate_range(end=pd.Timestamp(dt.date.today())-pd.Timedelta(days=1),periods=2520)
     rng=np.random.default_rng(923)
     prices=pd.DataFrame({sym:100*np.exp(np.cumsum(rng.normal(.0003,.012,len(idx)))) for sym in symbols},index=idx)
     volume=pd.DataFrame({sym:rng.integers(10000,200000,len(idx)) for sym in symbols},index=idx)
     opening=prices.shift(1).fillna(prices)*rng.lognormal(0,.003,prices.shape)
     return prices,volume,prices.copy(),opening
 
-PAGES=["Markedsoversikt","Kjøp og salg","Oslo Børs","Porteføljebygger","Min portefølje","Nyheter","Værradar","Instrument","Risiko","Selskaper","Datadrivere","Vær og lag","Portefølje","Modellkontroll","Papirlogg"]
+PAGES=["Signaler","Markedsoversikt","Kjøp og salg","Oslo Børs","Porteføljebygger","Min portefølje","Nyheter","Værradar","Instrument","Risiko","Selskaper","Datadrivere","Vær og lag","Portefølje","Modellkontroll","Papirlogg"]
 PAGE_NAMES={"Portefølje":"Historisk simulering","Nyheter":"Nyheter og hendelser","Vær og lag":"Historisk vær- og laganalyse"}
 STANDALONE={"Min portefølje","Nyheter","Værradar"}
-if st.session_state.get("page") not in PAGES: st.session_state.page="Markedsoversikt"
+if st.session_state.get("page") not in PAGES: st.session_state.page="Signaler"
 tab=st.session_state.page
 with st.sidebar:
     st.markdown('<div class="ist-brand"><span class="ist-logo"><i style="height:38%"></i><i style="height:68%"></i><i style="height:100%"></i></span>Investment<br>Signal Tracker</div>',unsafe_allow_html=True)
-    core={"Markedsoversikt":"dashboard","Kjøp og salg":"show_chart","Porteføljebygger":"tune","Min portefølje":"account_balance_wallet"}
+    core={"Signaler":"candlestick_chart","Porteføljebygger":"tune","Min portefølje":"account_balance_wallet","Nyheter":"newspaper"}
     for page,icon in core.items():
-        st.button(page,icon=f":material/{icon}:",key=f"nav_{page}",type="primary" if tab==page else "tertiary",on_click=launch if page in ("Porteføljebygger","Kjøp og salg") else open_page,args=(page,),width="stretch")
+        st.button(page,icon=f":material/{icon}:",key=f"nav_{page}",type="primary" if tab==page else "tertiary",on_click=launch if page in ("Porteføljebygger","Signaler") else open_page,args=(page,),width="stretch")
     with st.expander("Flere verktøy",expanded=tab not in core):
         for page in PAGES:
             if page not in core:
                 st.button(PAGE_NAMES.get(page,page),key=f"nav_{page}",type="primary" if tab==page else "tertiary",on_click=open_page,args=(page,),width="stretch")
     st.divider()
     groups=st.multiselect("Markeder",MARKETS,default=["Oslo Børs"],key="market_groups")
+    scope=st.selectbox("Oslo-utvalg",["Hurtigvalg · 48","Hele Oslo","Hovedmarkedet",EXPAND,GROWTH],disabled=MAIN not in groups,key="scope5")
     with st.expander("Skannerinnstillinger"):
-        period=st.selectbox("Kurshistorikk",["2y","5y","10y"],index=1,help="Velg 10 år for 63-dagersfilteret. 2 år er kun til teknisk analyse.")
+        period=st.selectbox("Kurshistorikk",["2y","5y","10y"],index=2,help="Velg 10 år for 63-dagersfilteret. 2 år er kun til teknisk analyse.")
         archive=st.file_uploader("Valgfri dagskursfil (CSV)",type=["csv"],help="Brukes ved neste skann i stedet for netthenting. Fjern filen for å hente kurser på nytt.")
         custom=st.text_input("Ekstra symboler (maks 10)",placeholder="F.eks. OR.PA, MAERSK-B.CO")
     extra=list(dict.fromkeys(x.strip().upper() for x in custom.split(",") if x.strip() and len(x.strip())<=20 and all(c.isalnum() or c in ".-^=" for c in x.strip())))[:10]
-    symbols=list(dict.fromkeys([sym for sym,a in ASSETS.items() if a[1] in groups]+extra))
+    def selected(sym,a):
+        if a[1] not in groups: return False
+        if a[1]!=MAIN or scope=="Hele Oslo": return True
+        if scope.startswith("Hurtigvalg"): return sym not in EXTRA
+        return VENUE.get(sym,MAIN)==(MAIN if scope=="Hovedmarkedet" else scope)
+    symbols=list(dict.fromkeys([sym for sym,a in ASSETS.items() if selected(sym,a)]+extra))
     st.caption(f"{len(symbols)} instrumenter i valgt univers")
     include_news=st.checkbox("Vekt inn nyheter",value=True,key="include_news")
     limit=st.slider("Maks nyhetspoeng",0,25,15,key="news_limit",disabled=not include_news)
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v4.18.1  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v5.0  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -221,6 +228,8 @@ if tab=="Værradar":
     st.stop()
 
 refresh=st.session_state.pop("scan_requested",False) or side_refresh
+if tab=="Signaler" and "market_snapshot" not in st.session_state:
+    refresh=True
 home=st.session_state.get("market_snapshot") is None and tab=="Markedsoversikt"
 if home:
     landing()
@@ -229,9 +238,9 @@ elif tab in ("Markedsoversikt","Oslo Børs"):
     st.title(tab)
     if groups!=["Oslo Børs"]:
         st.button("Kun Oslo Børs",on_click=oslo_only)
-elif st.session_state.get("market_snapshot") is None:
+elif tab!="Signaler" and st.session_state.get("market_snapshot") is None:
     st.title(PAGE_NAMES.get(tab,tab))
-if tab in ("Markedsoversikt","Oslo Børs") or st.session_state.get("market_snapshot") is None:
+if tab in ("Markedsoversikt","Oslo Børs") or (tab!="Signaler" and st.session_state.get("market_snapshot") is None):
     main1,main2,main3=st.columns(3)
     refresh=main1.button("Skann valgte markeder",icon=":material/radar:",type="primary",width="stretch",key="main_refresh") or refresh
     main2.button("Se signaler",icon=":material/show_chart:",width="stretch",on_click=launch,args=("Kjøp og salg",),key="quick_signals")
@@ -309,7 +318,7 @@ if tab in ("Markedsoversikt","Oslo Børs","Kjøp og salg","Instrument") and not 
         st.caption("Nyhetsvekting er slått av.")
     method()
 if is_demo: st.error("DEMO: Alle priser, volum og resultater er syntetiske.")
-st.caption(f"Skannet {snap['time'][:16].replace('T',' ')} UTC · {len(rank)}/{len(snap['symbols'])} analysert")
+if tab!="Signaler": st.caption(f"Skannet {snap['time'][:16].replace('T',' ')} UTC · {len(rank)}/{len(snap['symbols'])} analysert")
 dates=pd.to_datetime(rank.Dato)
 expected=daily.cutoff()-pd.offsets.BDay(1)
 if not is_demo and (dates<expected).any():
@@ -326,7 +335,7 @@ if tab in ("Markedsoversikt","Oslo Børs","Porteføljebygger","Instrument"):
         if cache_info.get("error"):
             st.caption("Kursarkivet er utilgjengelig. Bruker bare nettkilden.")
         elif cache_info:
-            st.caption(f"Kursarkiv · {cache_info['size']/1048576:.2f} MiB · {cache_info['saved']} serier oppdatert ved siste henting. Maks 1 300 dager per serie.")
+            st.caption(f"Kursarkiv · {cache_info.get('size',0)/1048576:.2f} MiB · {cache_info['saved']} serier oppdatert ved siste henting. Maks 1 300 dager per serie.")
             if cache_info["paused"]:
                 st.info("Lagring midlertidig stanset på grunn av kapasitet eller samtidig skanning.")
         close=snap["quotes"]
@@ -348,6 +357,20 @@ if tab in ("Markedsoversikt","Oslo Børs","Porteføljebygger","Instrument"):
                        "Volume":snap["volumes"][s]}).dropna(subset=["Close","Adj Close"],how="all") for s in close}
             st.download_button("Last ned dagskurser (CSV)",daily.to_csv(export),"daily_prices.csv","text/csv")
             st.caption("Filen kan åpnes under Skannerinnstillinger. Ved import brukes kun filens historikk. Nyheter hentes separat.")
+if tab=="Signaler":
+    if st.session_state.get("signal_refresh_failed") or snap["symbols"]!=symbols:
+        st.button("Oppdater signaler",on_click=lambda:st.session_state.update(scan_requested=True),type="primary")
+    else:
+        from signal_desk import render
+        render(snap,rank,news_details,choose_instrument,launch)
+        if not is_demo and include_news:
+            with st.expander("Nyhetsdekning og kilder"):
+                describe(feeds)
+                if st.button("Oppdater nyheter"):
+                    refresh_news(snap["symbols"])
+                    st.rerun()
+                method()
+    st.stop()
 if tab=="Kjøp og salg":
     from signal_ui import show_signals
     if st.session_state.get("signal_refresh_failed",False):
@@ -474,6 +497,7 @@ elif tab=="Instrument":
     if default not in rank.Ticker.tolist(): st.session_state.detail_symbol=rank.Ticker.iloc[0]
     symbol=st.selectbox("Instrument",rank.Ticker.tolist(),key="detail_symbol",format_func=lambda x:f"{x} · {ASSETS.get(x,(x,))[0]}")
     r=rank[rank.Ticker==symbol].iloc[0]; d=risk[symbol]
+    st.button("← Til signaler",on_click=open_page,args=("Signaler",))
     st.subheader(f"{r.Navn} · {r.Ticker}")
     st.metric(f"Utsikt fem handelsdager · {r.Utsikt}",f"{r.Samlet:.1f} poeng",f"{r.Nyhetspoeng:+.2f} fra nyheter")
     explain(news_details[symbol])

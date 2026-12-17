@@ -40,6 +40,8 @@ add("Råvarer","USD","Landbruk",{"ZW=F":"Hvete","ZC=F":"Mais","ZS=F":"Soyabønne
 add("Råvarer","USD","Energi",{"CL=F":"WTI","BZ=F":"Brent","NG=F":"Naturgass"})
 add("Råvarer","USD","Metaller",{"HG=F":"Kobber","GC=F":"Gull","SI=F":"Sølv","PL=F":"Platina"})
 add("ETF","USD","Diversifisert",{"SPY":"S&P 500 (referanse)","VT":"Globalt aksjefond (referanse)","GLD":"Gull (ETF)","SLV":"Sølv (ETF)","USO":"Olje (fond)","UNG":"Naturgass (fond)","DBA":"Landbruk (fond)","DBC":"Bred råvarekurv (fond)"})
+from oslo_list import EXTRA as OSLO_EXTRA
+ASSETS.update(OSLO_EXTRA)
 # FX tickers quote NOK per unit of local currency.
 FX={c:f"{c}NOK=X" for c in ["USD","EUR","GBP","CHF","DKK","SEK","JPY","HKD","AUD"]}
 # Yahoo lacks direct KRW/NOK and INR/NOK; use NOK per USD / local currency per USD.

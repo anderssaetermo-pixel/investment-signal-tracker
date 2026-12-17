@@ -4,11 +4,11 @@ import numpy as np
 import pandas as pd
 from psycopg import connect
 from daily_prices import FIELDS, cutoff
-from tracker import ASSETS, FX, FX_CROSS
+from tracker import ASSETS, FX, FX_CROSS, OSLO_EXTRA
 from risk_engine import BENCHMARKS
 from portfolio_store import _safe_dsn
 
-ALLOWED=frozenset(ASSETS).union(FX.values(),FX_CROSS.values(),BENCHMARKS.values())
+ALLOWED=frozenset(ASSETS).difference(OSLO_EXTRA).union(FX.values(),FX_CROSS.values(),BENCHMARKS.values())
 MAX_DAYS=1300
 MAX_BYTES=49152
 MIB=1024**2
