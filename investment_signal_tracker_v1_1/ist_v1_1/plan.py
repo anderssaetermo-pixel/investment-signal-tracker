@@ -15,7 +15,8 @@ def evaluate(f,fee_pp):
 
 def propose(snap,rank,capital,markets,cfg,today,estimates,h,strict=False,omit=()):
     pool=rank[rank.Marked.isin(markets)&rank.Ticker.isin(ASSETS)&rank.Signal.eq("Kjøpskandidat")].copy()
-    initial=ranked_paper(snap,rank,markets,capital,cfg,today)
+    selection=dict(cfg,weighting="equal")
+    initial=ranked_paper(snap,rank,markets,capital,selection,today)
     costs=candidate_costs(initial[0],cfg,snap,pool,initial[4])
     blocked={}
     for symbol in pool.Ticker:
@@ -33,8 +34,14 @@ def propose(snap,rank,capital,markets,cfg,today,estimates,h,strict=False,omit=()
     trades,excluded,cash,count,budget=initial
     if blocked:
         eligible=pool[~pool.Ticker.isin(blocked)]
-        trades,excluded,cash,_,budget=ranked_paper(snap,eligible,markets,capital,cfg,today)
+        trades,excluded,cash,_,budget=ranked_paper(snap,eligible,markets,capital,selection,today)
         excluded=pd.concat([excluded,pd.DataFrame(list(blocked.items()),columns=["Ticker","Årsak"])],ignore_index=True)
+    from position_weights import size
+    def passes(symbol,fee_pp):
+        f=estimates.get(symbol,{}).get("windows",{}).get(h)
+        net,edge=evaluate(f,fee_pp)
+        return net is not None and net>0 and edge>0
+    trades,cash=size(snap["prices"],trades,capital,cfg,budget,passes if strict else None)
     rows=[]
     for row in trades.to_dict("records"):
         s=row["Ticker"]

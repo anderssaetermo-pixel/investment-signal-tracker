@@ -318,7 +318,7 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
                   volumes.reindex(index=p.index,columns=symbols) if volumes is not None else pd.DataFrame()):
         digest.update(pd.util.hash_pandas_object(frame,index=True).values.tobytes())
     code=hashlib.sha256()
-    for file in ['research.py','tracker.py','risk_engine.py','portfolio_builder.py','validation.py','paper_builder.py','news_assessment.py']:
+    for file in ['research.py','tracker.py','risk_engine.py','portfolio_builder.py','validation.py','paper_builder.py','position_weights.py','news_assessment.py']:
         code.update(Path(__file__).with_name(file).read_bytes())
     manifest=dict(version=VERSION,strategy=primary,index_return=index_return,entry=str(curve.index[1].date()),code=code.hexdigest(),data=digest.hexdigest(),symbols=symbols,
                   start=str(curve.index[0].date()),end=str(curve.index[-1].date()),

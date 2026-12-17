@@ -1,4 +1,4 @@
-# Investment Signal Tracker 5.2
+# Investment Signal Tracker 5.3
 
 ## Prediksjon mot OSEBX
 
@@ -8,7 +8,7 @@ Testdatoene ligger 21 handelsdager fra hverandre. Observasjonene går fra neste 
 
 ## Porteføljebygger
 
-Nytt forslag fordeler kontanter etter samme poengregler som tidligere. Hver plass får det laveste av tilgjengelig beløp delt på antall plasser og valgt vekttak. Kurtasje inngår i denne rammen. Hele aksjer og ubrukte plasser gir ekstra kontanter. Juster beholdning er en egen Oslo-simulering. Flere modellvalg finnes i Avansert.
+Nytt forslag fordeler kontanter etter samme poengregler som tidligere. Grunnrammen per plass er det laveste av tilgjengelig beløp delt på antall plasser og valgt vekttak. Kurtasje inngår i denne rammen. Risikobalansert vekting søker like risikobidrag med Ledoit–Wolf-kovarians på inntil 252 dagsavkastninger i NOK. Ved færre enn 100 felles observasjoner brukes lik ramme. Valget Risiko og signalstyrke justerer risikovektene med en faktor mellom 0,8 og 1,2. Hver ramme begrenses til 50–150 % av grunnrammen og valgt enkelttak. Kostnadsfilteret kontrolleres igjen etter avrunding til hele aksjer. Hele aksjer og ubrukte plasser gir ekstra kontanter. Juster beholdning er en egen Oslo-simulering. Flere modellvalg finnes i Avansert.
 
 Prognosen hentes fra Signaler. Estimert netto og forskjell mot lokal indeks trekker fra to handler ved uendret handelsbeløp og valuta. Det valgfrie filteret krever begge estimater over null før fordeling. Det kan inkludere usikre gruppeestimater. Historisk simulering av rangering gjenskaper ikke dette filteret, manuelt utelatte selskaper eller tidligere nyhetspoeng. Scenarioene regner kurtasje på det endrede salgsbeløpet. Kontantrente og skatt er utelatt.
 

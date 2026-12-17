@@ -35,7 +35,11 @@ def ranked_paper(snap,rank,markets,capital,cfg,today):
     names=names[names.Signal.eq("Kjøpskandidat")].sort_values([order,"Ticker"],ascending=[False,True])
     names["Rang"]=range(1,len(names)+1)
     names["Kursdato"]=names.Dato
-    return allocate(snap,capital,cfg,names,today)
+    trades,excluded,cash,count,budget=allocate(snap,capital,cfg,names,today)
+    if cfg.get("weighting","equal")!="equal":
+        from position_weights import size
+        trades,cash=size(snap["prices"],trades,capital,cfg,budget)
+    return trades,excluded,cash,count,budget
 
 
 def correlation_reason(prices,symbol,selected,limit,day):
@@ -173,7 +177,7 @@ def rebalance_preview(snap,rank,capital,cfg,held,today):
         if change<0 and -value<=fee:
             raise ValueError("Et salg er mindre enn kostnaden. Vurder beholdningen manuelt.")
         ending-=value+fee
-        rows.append(dict(Ticker=s,Før=old,Mål=qty,Endring=change,
+        rows.append(dict(Ticker=s,Før=old,Mål=qty,Endring=change,Vekt_pct=round(100*qty*prices[s]/capital,2),
                          Handling="Øk" if change>0 else "Reduser" if change<0 else "Behold",
                          Kostnad=fee,Småhandel_unngått=qty!=raw.get(s,0)))
     if ending+1e-6<capital*cfg['cash_pct']/100:
