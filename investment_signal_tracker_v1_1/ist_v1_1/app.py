@@ -92,7 +92,19 @@ def oslo_only():
     st.session_state.scan_requested=True
 @st.cache_data(ttl=3600,show_spinner=False,max_entries=8)
 def prices_for(symbols,period,until):
-    return daily.fetch(symbols,period,until=until)
+    from portfolio_tracking import configuration
+    from quote_cache import sync
+    try:
+        frames=daily.fetch(symbols,period,until=until)
+    except Exception:
+        frames={}
+    cfg=configuration()
+    if cfg:
+        try:
+            return sync(cfg[0],frames,symbols,period,until)
+        except Exception:
+            return frames,{"error":True}
+    return frames,{"error":True}
 
 @st.cache_data(ttl=21600,show_spinner=False,max_entries=150)
 def info_for(symbol):
@@ -194,7 +206,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v4.14.1  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v4.15  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -236,17 +248,20 @@ if refresh or demo:
         query=tuple(dict.fromkeys(symbols+fx_symbols+list(MACROS)+benchmarks+["VT","SPY"]))
         try:
             with st.spinner("Henter kurser og beregner signaler …"):
+                cache_info={}
                 if demo:
                     p,volumes,quoted,opening=demo_prices(query)
                 else:
-                    bars=(daily.read_csv(archive.getvalue(),query) if archive is not None else
-                          prices_for(query,period,daily.cutoff()))
+                    if archive is not None:
+                        bars=daily.read_csv(archive.getvalue(),query)
+                    else:
+                        bars,cache_info=prices_for(query,period,daily.cutoff())
                     p,volumes,quoted,opening=daily.matrices(bars)
                 if p.empty: raise ValueError("Datakilden svarte uten kurser.")
                 ranked,errors=screen(p,symbols)
                 if ranked.empty: raise ValueError("Ingen instrumenter hadde nok fersk historikk.")
                 ranked,risk=enrich(p,volumes,ranked,quoted)
-                st.session_state.market_snapshot={"prices":p,"opening":opening,"source":"Demo" if demo else "CSV" if archive is not None else "Yahoo Finance","volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
+                st.session_state.market_snapshot={"prices":p,"cache_info":cache_info,"opening":opening,"source":"Demo" if demo else "CSV" if archive is not None else "Yahoo Finance","volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
                 st.session_state.signal_refresh_failed=False
                 if include_news and not demo:
                     refresh_news(symbols)
@@ -302,8 +317,17 @@ if not is_demo and (dates<expected).any():
 if len(rank)<len(snap["symbols"])*.85:
     st.warning(f"Ufullstendig datadekning ({len(rank)}/{len(snap['symbols'])}). Yahoo kan begrense antall forespørsler. Ikke tolk listen som full markedsskanning; prøv senere eller velg ett mindre utvalg.")
 if symbols!=snap["symbols"]: st.info("Markedsvalget er endret; skann igjen for å bruke det nye utvalget.")
+cache_info=snap.get("cache_info",{})
+if cache_info.get("restored"):
+    st.warning("Lagrede dagskurser brukes for " + ", ".join(cache_info["restored"]) + ". Kontroller datoene. Arkivet inneholder inntil 1 300 handelsdager.")
 if tab in ("Markedsoversikt","Oslo Børs","Porteføljebygger","Instrument"):
     with st.expander(f"Dagskurser · åpning og slutt · {snap['source']}"):
+        if cache_info.get("error"):
+            st.caption("Kursarkivet er utilgjengelig. Bruker bare nettkilden.")
+        elif cache_info:
+            st.caption(f"Kursarkiv · {cache_info['size']/1048576:.2f} MiB · {cache_info['saved']} serier oppdatert ved siste henting. Maks 1 300 dager per serie.")
+            if cache_info["paused"]:
+                st.info("Lagring midlertidig stanset på grunn av kapasitet eller samtidig skanning.")
         close=snap["quotes"]
         opening=snap["opening"]
         latest=[]
@@ -717,6 +741,11 @@ elif tab=="Porteføljebygger":
             horizons=horizons,risk_weight=risk_weight/100,min_probability=min_prob/100,
             max_position_pct=max_position_pct,weight_exponent=weight_exponent)
         if is_paper:
+            if ranked_mode:
+                st.session_state.ranked_settings=settings
+                st.session_state.ranked_capital=capital
+                if "Oslo Børs" in chosen_markets:
+                    st.button("Test rangeringen mot OSEBX",on_click=open_page,args=("Portefølje",))
             show_paper(snap,capital,chosen_markets,settings,rank if ranked_mode else None)
             st.stop()
         st.session_state.research_settings=settings

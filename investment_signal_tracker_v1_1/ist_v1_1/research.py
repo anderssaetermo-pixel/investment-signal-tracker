@@ -10,8 +10,9 @@ from tracker import ASSETS, screen, stats, features
 from risk_engine import enrich
 from portfolio_builder import build_proposal, evaluate_candidates, order_cost
 
-VERSION = "4.14.1"
-BUILDER = "Porteføljebygger"
+VERSION = "4.15"
+BUILDER = "Modell med usikkerhetsfilter"
+RANKED = "Rangert uten nyheter"
 HOLD = "Kjøp og hold"
 EQUAL = "Lik vekt"
 MOM = "Momentum 126"
@@ -36,6 +37,22 @@ def decide(prices, quotes, symbols, day, capital, settings, audit, volumes=None)
     estimates, reasons = evaluate_candidates(rank, risk, history, audit=audit)
     return build_proposal(rank, risk, history, raw, capital=capital, now=day,
                           estimates=estimates, model_errors=reasons, **settings)
+
+
+def ranked_targets(prices,quotes,symbols,day,capital,cfg,volumes):
+    from news_assessment import assess
+    from paper_builder import ranked_paper
+    history=prices.loc[:day]
+    raw=quotes.loc[:day]
+    rank,errors=screen(history,symbols,now=day)
+    if errors or rank.empty or volumes is None:
+        raise ValueError("Mangler historiske kurs- eller volumdata.")
+    rank,risk=enrich(history,volumes.loc[:day],rank,raw)
+    rank,_=assess(rank,{},limit=0)
+    snap=dict(prices=history,quotes=raw,unadjusted=[],demo=False,risk=risk)
+    settings={"sectors_limit":2,"max_position_pct":30,**cfg}
+    trades,excluded,*_=ranked_paper(snap,rank,["Oslo Børs"],capital,settings,day+pd.Timedelta(days=1))
+    return dict(trades=trades.reindex(columns=["Ticker","Antall"]),excluded=excluded)
 
 
 def cost(amount, cfg):
@@ -133,7 +150,7 @@ def reference(name, history, quote, nav, cfg):
     return out
 
 
-def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=None, volumes=None, annual_cash=0.):
+def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=None, volumes=None, annual_cash=0., ranked=False):
     if not 0<=annual_cash<=.5:
         raise ValueError("Ugyldig kontantrente.")
     if not symbols or len(set(symbols))!=len(symbols) or any(ASSETS[s][1]!='Oslo Børs' for s in symbols):
@@ -145,7 +162,7 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
     if not p.index.is_unique or not np.isfinite(p).all().all() or not np.isfinite(q).all().all() or (q<=0).any().any() or (p<=0).any().any():
         raise ValueError("Mangler felles, positive Oslo-kurser. Velg færre aksjer med sammenhengende historikk.")
     start=len(p)-1-periods*step
-    if start<800:
+    if start<(260 if ranked else 800):
         raise ValueError("For kort historikk. Velg 5–10 år eller færre perioder.")
     if 'OSEBX.OL' in prices:
         missing=prices['OSEBX.OL'].dropna().loc[p.index[0]:p.index[-1]].index.difference(p.index)
@@ -156,7 +173,8 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
     payouts=payouts.mask(payouts.abs()<.001,0.)
     if (payouts.abs()/q.loc[payouts.index]>.2).any().any():
         raise ValueError("Stort avvik i justeringsfaktor. Kontroller selskapshendelser.")
-    books={name:(float(capital),{}) for name in STRATEGIES}
+    primary=RANKED if ranked else BUILDER
+    books={name:(float(capital),{}) for name in (primary,*STRATEGIES[1:])}
     ledger=[]; rows=[]; audits=[]; decisions=[]; pending={}
     for i in range(start,len(p)):
         day=p.index[i]; px=q.iloc[i]; row={}
@@ -172,10 +190,11 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
         if (i-start)%step or i==len(p)-1:
             continue
         audit=[]
-        plan=decide(prices,quotes,symbols,day,row[BUILDER],cfg,audit,volumes)
+        plan=(ranked_targets(prices,quotes,symbols,day,row[primary],cfg,volumes) if ranked
+              else decide(prices,quotes,symbols,day,row[primary],cfg,audit,volumes))
         audits.extend([dict(Dato=str(day.date()),**item) for item in audit])
-        pending[BUILDER]=dict(zip(plan['trades'].Ticker,plan['trades'].Antall))
-        decisions.append(dict(Dato=str(day.date()),Mål=pending[BUILDER],
+        pending[primary]=dict(zip(plan['trades'].Ticker,plan['trades'].Antall))
+        decisions.append(dict(Dato=str(day.date()),Mål=pending[primary],
                               Utelatt=plan['excluded'].to_dict('records')))
         for name in STRATEGIES[1:]:
             if name!=HOLD or i==start:
@@ -185,7 +204,7 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
     curve=pd.DataFrame(rows,index=p.index[start:])
     if 'OSEBX.OL' in prices:
         idx=prices['OSEBX.OL'].reindex(curve.index)
-        if idx.iloc[1]>0 and idx.iloc[-1]>0:
+        if idx.notna().all() and (idx>0).all():
             curve['OSEBX (brutto)']=idx.ffill()/idx.iloc[1]*capital
             curve.iloc[:2,-1]=capital
     global_nok=global_index(prices,curve.index)
@@ -212,9 +231,9 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
                   volumes.reindex(index=p.index,columns=symbols) if volumes is not None else pd.DataFrame()):
         digest.update(pd.util.hash_pandas_object(frame,index=True).values.tobytes())
     code=hashlib.sha256()
-    for file in ['research.py','tracker.py','risk_engine.py','portfolio_builder.py','validation.py']:
+    for file in ['research.py','tracker.py','risk_engine.py','portfolio_builder.py','validation.py','paper_builder.py','news_assessment.py']:
         code.update(Path(__file__).with_name(file).read_bytes())
-    manifest=dict(version=VERSION,code=code.hexdigest(),data=digest.hexdigest(),symbols=symbols,
+    manifest=dict(version=VERSION,strategy=primary,code=code.hexdigest(),data=digest.hexdigest(),symbols=symbols,
                   start=str(curve.index[0].date()),end=str(curve.index[-1].date()),
                   periods=periods,step=step,capital=capital,settings=cfg,annual_cash=annual_cash,sklearn=sklearn.__version__,
                   pandas=pd.__version__,numpy=np.__version__,decisions=decisions,models=audits)

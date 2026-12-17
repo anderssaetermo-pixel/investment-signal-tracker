@@ -1,4 +1,18 @@
-# Investment Signal Tracker 4.14.1
+# Investment Signal Tracker 4.15
+
+## Begrenset kursarkiv
+
+Kjør quote_cache.sql én gang i samme database ved ny installasjon. Streamlit bruker den eksisterende TLS-tilkoblingen. Dersom arkivet er utilgjengelig fortsetter skanningen med nettkilden.
+
+Ved ordinær nettskanning oppdateres arkivet for forespurte, forhåndsdefinerte instrumenter med nyere dagskurs. Ingen jobb holder databasen våken mellom skanninger. Demodata, opplastinger, nyhetsartikler, porteføljer og simuleringer inngår aldri i kursarkivet. Hvert instrument har én komprimert binær serie med inntil 1 300 datoer. En dato er int32 i døgn fra Unix-epoken, fulgt av fire float64-felt i rekkefølgen Open, Close, Adj Close og Volume. Tall lagres i little-endian og komprimeres med zlib.
+
+SQL begrenser antallet nøkler til 169 inkludert valutaer og indekser. Maksimal nyttelast er 48 KiB per nøkkel og 7,93 MiB totalt. Indekser, eldre radversjoner og andre databaseressurser kommer i tillegg. Appen sjekker plass før skriving og pauser nye kursoppdateringer ved 24 MiB tabellstørrelse eller 100 MiB databasestørrelse. Grensene gjelder ikke hele Neon-prosjektets forbruk. Ingen automatisk sletting av porteføljer.
+
+Samme eller eldre sluttdato gir ingen skriving. En serie mer enn fem prosent kortere enn den lagrede erstatter ikke denne. Bruk derfor helst samme historikklengde ved oppdatering. Ved mangelfulle svar kan en hel lagret serie på høyst fire kalenderdager brukes. Appen varsler om dette, og blander aldri justeringsfaktorer fra to nedlastinger i samme serie. Dette er et reservearkiv fra Yahoo, ingen uavhengig datakilde.
+
+## Test av rangert papirforslag
+
+Velg Test rangeringen mot OSEBX i byggeren. Velg selv Oslo-utvalget. Standardutvalget av fire aksjer er et eksempel. Rangering, likviditet, risiko og beløpsgrenser beregnes på historiske data til og med beslutningsdagen. Simuleringen handler ved neste sluttkurs etter gebyrer. Nyheter holdes utenfor fordi historiske publiseringstidspunkter ikke er arkivert. OSEBX vises brutto når serien er komplett. Testen er utforskende med dagens univers og kan ha overlevelsesskjevhet.
 
 ## Rangert papirforslag
 

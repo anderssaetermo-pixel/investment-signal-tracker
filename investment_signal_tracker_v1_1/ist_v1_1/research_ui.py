@@ -22,12 +22,16 @@ def show_risk(prices,trades):
 def show_replay(snap,rank):
     st.subheader("Historisk test av porteføljebyggeren")
     st.write("Velg Oslo-aksjer med sammenhengende historikk. Hvert forslag beregnes med data til og med beslutningsdagen. Handler skjer ved neste sluttkurs.")
+    from research import RANKED
+    ranked=st.radio("Testmetode",[RANKED,BUILDER],horizontal=True)==RANKED
+    if ranked:
+        st.caption("Bruker det rangerte papirforslaget med omsetningsgrense, risiko, sektortak og gebyrer. Historiske nyheter er ikke tilgjengelige. Dagens nyheter holdes utenfor.")
     opts=sorted(rank.loc[rank.Marked.eq("Oslo Børs"),"Ticker"])
     if not opts:
         st.info("Skann Oslo Børs med 5–10 års historikk først.")
         return
-    selected=st.multiselect("Oslo-aksjer",opts,default=[s for s in ["DNB.OL","EQNR.OL","MOWI.OL","KOG.OL"] if s in opts],max_selections=8)
-    settings=st.session_state.get("research_settings",{})
+    selected=st.multiselect("Oslo-aksjer",opts,default=[s for s in ["DNB.OL","EQNR.OL","MOWI.OL","KOG.OL"] if s in opts],max_selections=len(opts) if ranked else 8)
+    settings=st.session_state.get("ranked_settings" if ranked else "research_settings",{})
     cfg=dict(max_positions=5,cash_pct=10,max_risk=2,commission=29.,commission_bps=0.,
              spread_bps=15.,sectors_limit=2,risk_weight=.2,min_probability=.5,
              max_position_pct=30,weight_exponent=2)
@@ -36,27 +40,27 @@ def show_replay(snap,rank):
         st.json(cfg)
         st.caption("Velg innstillinger i porteføljebyggeren først for å bruke andre filtre. Historisk univers velges her.")
     a,b,c=st.columns(3)
-    capital=a.number_input("Startkapital (NOK)",100,10000000,st.session_state.get("research_capital",25000))
-    step=b.selectbox("Handelsdager mellom forslag",[21,63])
+    capital=a.number_input("Startkapital (NOK)",100,10000000,st.session_state.get("ranked_capital" if ranked else "research_capital",25000))
+    step=b.selectbox("Handelsdager mellom forslag",[5,21,63] if ranked else [21,63])
     periods=c.selectbox("Antall perioder",[3,6,12,24],index=1)
     a,b,c=st.columns(3)
     cfg["commission"]=a.number_input("Minstekurtasje (kr)",0.,10000.,float(cfg["commission"]))
     cfg["commission_bps"]=b.number_input("Kurtasje (bps)",0.,1000.,float(cfg["commission_bps"]))
     cfg["spread_bps"]=c.number_input("Spread per handel (bps)",0.,1000.,float(cfg["spread_bps"]))
     rate=st.number_input("Effektiv årlig kontantrente (%)",0.,50.,0.,step=.25)/100
-    st.caption("Med 63 dagers prognose krever filteret minst 12 blokker à 126 testdager. Velg 10 års data for å kunne oppfylle kravet.")
+    if not ranked: st.caption("Med 63 dagers prognose krever filteret minst 12 blokker à 126 testdager. Velg 10 års data for å kunne oppfylle kravet.")
     if snap.get('demo'):
         st.warning("Syntetisk test. Resultatene sier ingenting om markedet.")
     if set(selected)&set(snap.get("unadjusted",[])):
         st.error("Justerte kurser mangler. Fjern instrumenter uten justert serie.")
         return
     st.caption("Kurtasje er høyeste av minstebeløp og prosentsats. 15 bps = 0,15 %. Samme kostnader gjelder alle handlede strategier. Kjøp og hold har kun inngangskostnad.")
-    key=json.dumps([VERSION,rate,snap['time'],selected,capital,step,periods,cfg,snap['demo']],sort_keys=True)
+    key=json.dumps([VERSION,ranked,rate,snap['time'],selected,capital,step,periods,cfg,snap['demo']],sort_keys=True)
     if st.button("Kjør historisk test",type="primary"):
         st.session_state.pop("replay_result",None)
         bar=st.progress(0,text="Beregner historiske forslag …")
         try:
-            result=replay(snap["prices"],snap["quotes"],selected,capital,cfg,periods,step,bar.progress,snap.get("volumes"),annual_cash=rate)
+            result=replay(snap["prices"],snap["quotes"],selected,capital,cfg,periods,step,bar.progress,snap.get("volumes"),annual_cash=rate,ranked=ranked)
             result[-1].update(synthetic=bool(snap["demo"]),retrieved=snap["time"])
             st.session_state.replay_result=(key,result)
         except (KeyError,ValueError) as exc:
@@ -67,7 +71,16 @@ def show_replay(snap,rank):
     if not saved or saved[0]!=key:
         return
     curve,summary,log,manifest=saved[1]
-    if not (log.Strategi.eq(BUILDER)&log.Antall.ne(0)).any():
+    if ranked and "OSEBX (brutto)" in curve:
+        a,b,c=st.columns(3)
+        net=curve[RANKED].iloc[-1]/capital-1
+        index=curve["OSEBX (brutto)"].iloc[-1]/capital-1
+        a.metric("Rangert etter kostnader",f"{net:.2%}")
+        b.metric("OSEBX brutto",f"{index:.2%}")
+        c.metric("Differanse",f"{100*(net-index):+.2f} prosentpoeng")
+    elif ranked:
+        st.warning("Ufullstendige indekskurser. OSEBX-sammenligning er utelatt.")
+    if not (log.Strategi.eq(RANKED if ranked else BUILDER)&log.Antall.ne(0)).any():
         st.warning("Byggeren gjennomførte ingen handler. Kontantresultatet dokumenterer ingen prognoseevne.")
     st.line_chart(curve)
     st.dataframe(summary.set_index("Strategi").style.format({k:"{:.1%}" for k in ["Totalavkastning","Årlig avkastning","Årlig volatilitet","Maksimalt verdifall"]}).format({"Sluttverdi":"{:,.0f}","Kostnader":"{:,.0f}","Sharpe (0 % rente)":"{:.2f}"},na_rep="–"))
