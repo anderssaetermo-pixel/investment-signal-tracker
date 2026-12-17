@@ -214,7 +214,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v5.0.1  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v5.1  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -318,7 +318,7 @@ if tab in ("Markedsoversikt","Oslo Børs","Kjøp og salg","Instrument") and not 
         st.caption("Nyhetsvekting er slått av.")
     method()
 if is_demo: st.error("DEMO: Alle priser, volum og resultater er syntetiske.")
-if tab!="Signaler": st.caption(f"Skannet {snap['time'][:16].replace('T',' ')} UTC · {len(rank)}/{len(snap['symbols'])} analysert")
+if tab not in ("Signaler","Porteføljebygger"): st.caption(f"Skannet {snap['time'][:16].replace('T',' ')} UTC · {len(rank)}/{len(snap['symbols'])} analysert")
 dates=pd.to_datetime(rank.Dato)
 expected=daily.cutoff()-pd.offsets.BDay(1)
 if not is_demo and (dates<expected).any():
@@ -330,7 +330,7 @@ if symbols!=snap["symbols"]: st.info("Markedsvalget er endret; skann igjen for �
 cache_info=snap.get("cache_info",{})
 if cache_info.get("restored"):
     st.warning("Lagrede dagskurser brukes for " + ", ".join(cache_info["restored"]) + ". Kontroller datoene. Arkivet inneholder inntil 1 300 handelsdager.")
-if tab in ("Markedsoversikt","Oslo Børs","Porteføljebygger","Instrument"):
+if tab in ("Markedsoversikt","Oslo Børs","Instrument"):
     with st.expander(f"Dagskurser · åpning og slutt · {snap['source']}"):
         if cache_info.get("error"):
             st.caption("Kursarkivet er utilgjengelig. Bruker bare nettkilden.")
@@ -714,7 +714,22 @@ elif tab=="Vær og lag":
     else: st.info("Hent råvaren og relevante aksjer for å undersøke prisforsinkelser.")
     st.caption("Én valgt geografisk proxy er ikke produksjonsvektet og dekker ikke avlingsfaser eller sikringsavtaler. Værmodulen påvirker derfor ikke kjøp/salg før historiske prognoser og produksjonsdata er validert.")
 elif tab=="Porteføljebygger":
-    st.subheader("Porteføljebygger")
+    st.title("Porteføljebygger")
+    path=st.segmented_control("Hva vil du gjøre?",["Nytt forslag","Juster beholdning","Avansert"],default="Nytt forslag",key="plan_path",label_visibility="collapsed")
+    if path!="Avansert":
+        if st.session_state.get("signal_refresh_failed",False) or snap["symbols"]!=symbols:
+            st.warning("Markedsvalget er endret eller kursene kunne ikke oppdateres.")
+            st.button("Oppdater og bygg på nytt",on_click=lambda:st.session_state.update(scan_requested=True))
+            st.stop()
+        from builder_ui import render as render_plan
+        render_plan(snap,rank,news_details,path=="Juster beholdning",open_page,choose_instrument)
+        if not is_demo and include_news:
+            with st.expander("Nyheter i rangeringen"):
+                describe(feeds)
+                if st.button("Oppdater nyheter i forslaget"):
+                    refresh_news(snap["symbols"])
+                    st.rerun()
+        st.stop()
     from paper_builder import explain
     from paper_ui import show_paper
     signal_area=st.container()

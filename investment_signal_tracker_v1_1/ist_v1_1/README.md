@@ -1,4 +1,11 @@
-# Investment Signal Tracker 5.0.1
+# Investment Signal Tracker 5.1
+
+## Porteføljebygger
+
+Nytt forslag fordeler kontanter etter samme poengregler som tidligere. Hver plass får det laveste av tilgjengelig beløp delt på antall plasser og valgt vekttak. Kurtasje inngår i denne rammen. Hele aksjer og ubrukte plasser gir ekstra kontanter. Juster beholdning er en egen Oslo-simulering. Flere modellvalg finnes i Avansert.
+
+Prognosen hentes fra Signaler. Estimert netto og forskjell mot lokal indeks trekker fra to handler ved uendret handelsbeløp og valuta. Det valgfrie filteret krever begge estimater over null før fordeling. Det kan inkludere usikre gruppeestimater. Historisk simulering av rangering gjenskaper ikke dette filteret, manuelt utelatte selskaper eller tidligere nyhetspoeng. Scenarioene regner kurtasje på det endrede salgsbeløpet. Kontantrente og skatt er utelatt.
+
 
 ## Signaler
 

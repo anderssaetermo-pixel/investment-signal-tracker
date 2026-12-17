@@ -1,0 +1,208 @@
+"""Streamlit view for portfolio planning."""
+from html import escape
+import pandas as pd
+import streamlit as st
+from tracker import ASSETS
+from risk_engine import LABELS
+from outlook import forecasts,WINDOWS
+from plan import propose,scenarios
+from paper_builder import show_rebalance
+from portfolio_tracking import render_proposal_save
+from research_ui import show_risk
+
+COLORS=["#56dfbd","#76baff","#a999fd","#ffc16e","#eb96b8","#62d6ee","#92ce71"]
+CSS="""<style>
+.ist-plan{font-variant-numeric:tabular-nums;background:#101e2d;color:#f0f6fb;border:1px solid #25394b;border-radius:17px;overflow:hidden;container-type:inline-size}
+.ist-plan .summary{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:16px;padding:21px 23px 18px;background:linear-gradient(110deg,#112a37,#101e2d)}
+.ist-plan .sum{font-size:clamp(18px,3cqw,28px);letter-spacing:-.6px;font-weight:680;line-height:1.3}
+.ist-plan .sub{font-size:12px;color:#acc2d5;display:block;font-weight:400;letter-spacing:0}
+.ist-plan .bar{grid-column:1/-1;display:flex;border-radius:6px;background:#34465a;overflow:hidden;height:9px}
+.ist-plan .bar i{display:block;border-right:2px solid #101e2d}
+.ist-plan .item{border-top:1px solid #25394b;background:#0e1b29}
+.ist-plan summary{display:grid;grid-template-columns:1.6fr .95fr 1fr 1fr 1fr 14px;align-items:center;gap:14px;padding:15px 22px;cursor:pointer;font-size:15px;font-weight:620}
+.ist-plan summary:hover,.ist-plan details[open] summary{background:#162b3c}
+.ist-plan summary::-webkit-details-marker{display:none}
+.ist-plan summary:after{content:'＋';color:#9cb7ca}
+.ist-plan details[open] summary:after{content:'−'}
+.ist-plan .asset{display:flex;gap:10px;align-items:center;min-width:0}
+.ist-plan .asset i{height:32px;width:4px;flex-shrink:0;border-radius:3px}
+.ist-plan .desc{padding:14px 22px 19px;color:#c3d6e6;font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.ist-plan .desc b{color:#eff8ff}
+.ist-plan .val{text-align:right;white-space:nowrap}
+.ist-plan .up{color:#6de4c5}.ist-plan .down{color:#ff9eab}
+.ist-plan .foot{font-size:12px;color:#afc3d5;padding:12px 22px;border-top:1px solid #25394b}
+@container(max-width:720px){.ist-plan summary{grid-template-columns:1.5fr 1fr 1fr 14px;padding:13px;gap:7px;font-size:14px}.ist-plan .more{display:none}.ist-plan .summary{padding:15px;gap:9px}}
+@container(max-width:450px){.ist-plan .summary{grid-template-columns:1fr 1fr}.ist-plan .summary>div:first-child{grid-column:1/-1}.ist-plan summary{grid-template-columns:1.2fr 1fr 14px}.ist-plan .edge{display:none}.ist-plan .foot{padding:12px}}
+</style>"""
+
+
+def fmt(x,n=0):
+    return f"{x:,.{n}f}".replace(","," ").replace(".",",")
+
+
+def signed(x,unit="%"):
+    return "–" if x is None else ("+" if x>0 else "")+fmt(x,2)+" "+unit
+
+
+def display(plan,h,news):
+    rows=plan["rows"]
+    total=plan["invested"]+plan["cash"]+plan["fees"]
+    bars=[]; items=[]
+    for i,r in enumerate(rows):
+        c=COLORS[i%len(COLORS)]
+        sym=r["Ticker"]
+        ticker=escape(sym.removesuffix(".OL"))
+        f=r["forecast"]
+        bars.append(f'<i style="width:{100*r["Vekt"]:.5f}%;background:{c}" title="{ticker}"></i>')
+        note="Mangler tilstrekkelig sammenlignbar historikk for denne perioden."
+        if f:
+            source="Egen historikk og gruppe" if f.get("personal") else "Kun gruppehistorikk"
+            support="Lavere Brier-feil enn grunnraten og lite gjennomsnittlig avvik" if f["supported"] else "Svak teststøtte for oppgangsanslaget"
+            note=(f'{source} · {f["tests"]} tester · {support}.<br>Estimert oppgangssannsynlighet {f["up"]:.0%}. '
+                  f'Før kostnader {signed(100*f["ret"])}. Etter kostnader {signed(r["net"])} og {signed(r["edge"],"pp")} mot {escape(str(r["benchmark"]))}.')
+        headlines="".join('<br>• '+escape(str(a["Tittel"]))+' ('+signed(a["Poeng"],"poeng")+')' for a in news.get(sym,[])[:3])
+        def color(x):
+            return "" if x is None else "up" if x>0 else "down"
+        items.append(f"""<details class="item"><summary>
+        <div class="asset"><i style="background:{c}"></i><div>{ticker}<span class="sub">{escape(r['Navn'])}</span></div></div>
+        <div class="val more">{fmt(r["Referansekurs NOK"],2)} kr<span class="sub">Per aksje</span></div>
+        <div class="val">{fmt(r['Beløp NOK'])} kr<span class="sub">{r['Antall']} stk. · {fmt(100*r['Vekt'],1)} %</span></div>
+        <div class="val more {color(r['net'])}">{signed(r['net'])}<span class="sub">Est. netto</span></div>
+        <div class="val edge {color(r['edge'])}">{signed(r['edge'],'pp')}<span class="sub">Mot indeks</span></div></summary>
+        <div class="desc"><b>{escape(r['Sektor'])} · {escape(r['Risiko'])} historisk risiko</b><br>
+        Positiv trend · {fmt(r['Teknisk'],1)} tekniske poeng · {signed(r['Nyhetspoeng'],'nyhetspoeng')} · {fmt(r['Samlet'],1)} totalt.<br>
+        {r['Antall']} × {fmt(r['Referansekurs NOK'],2)} kr per {escape(str(r['Kursdato']))}. Med kjøpskostnad blir beløpet {fmt(r['Beløp NOK']+r['Kostnad NOK'],2)} kr.<br>
+        <b>Kostnadsgrense</b> · Kursen må stige omtrent {fmt(r['hurdle'],2)} % for å dekke kjøp og salg ({fmt(r['roundtrip'],2)} kr).<br>
+        {note}{headlines}</div></details>""")
+    return CSS+f"""<div class="ist-plan"><div class="summary">
+    <div><span class="sub">I aksjer · {fmt(100*plan['invested']/total,1)} %</span><div class="sum">{fmt(plan['invested'],2)} kr</div></div>
+    <div><span class="sub">Kontanter igjen</span><div class="sum">{fmt(plan['cash'],2)} kr</div></div>
+    <div><span class="sub">Kjøpskostnad</span><div class="sum">{fmt(plan['fees'],2)} kr</div></div>
+    <div class="bar">{''.join(bars)}</div></div>{''.join(items)}
+    <div class="foot">Velg en rad for begrunnelse og risiko. Estimatene gjelder {WINDOWS[h]} etter kjøp og salg ved uendret valuta. Grått felt viser kontanter og gebyrer.</div></div>"""
+
+
+def reset():
+    for key in list(st.session_state):
+        if key.startswith("plan5_"):
+            del st.session_state[key]
+
+
+def render(snap,rank,details,adjust,open_page,choose):
+    markets=[m for m in rank.Marked.unique() if m not in ("Råvarer","Egendefinert")]
+    if not markets or (adjust and "Oslo Børs" not in markets):
+        st.info("Velg Oslo Børs og oppdater kursene." if adjust else "Velg et aksjemarked og oppdater kursene.")
+        return
+    if adjust:
+        markets=["Oslo Børs"]
+    st.caption("Skriv inn totalverdien av beholdning og kontanter." if adjust else
+               "Simuler en ny portefølje fra kontanter. Endringer beregnes automatisk. Ingen ordre sendes.")
+    prev=st.session_state.get("plan5_saved",{})
+    a,b,c,d=st.columns([1.25,1,1,1.1] if not adjust else [1,1,1,1])
+    capital=a.number_input("Totalverdi i kr" if adjust else "Beløp i kr",100,10000000,prev.get("capital",25000),1000,key="plan5_capital")
+    n=b.number_input("Maks aksjer",1,15,prev.get("k",5),key="plan5_k",help="Antall ulike selskaper. Budsjettet deles på dette tallet.")
+    risk=c.selectbox("Maks risiko",range(4),index=prev.get("risk",2),format_func=lambda x:LABELS[x],key="plan5_risk")
+    h=prev.get("h",21)
+    if not adjust:
+        h=d.selectbox("Prognose",list(WINDOWS),index=list(WINDOWS).index(h),format_func=WINDOWS.get,key="plan5_h",
+                      help="Vis estimater for denne perioden. Kjøpssignalene bør vurderes på nytt etter fem handelsdager.")
+    strict=False
+    if not adjust:
+        strict=st.toggle("Krev positivt estimat både i avkastning og mot indeks etter kostnader",key="plan5_strict",
+                         help="Bare kandidater med begge estimater over null får plass. Svakt testede gruppeanslag kan inngå. Dette kan gi få eller ingen aksjer.")
+    with st.expander("Tilpass kostnader, reserve og utvalg"):
+        a,b,c=st.columns(3)
+        fee=a.number_input("Minstekurtasje i kr",0.,10000.,prev.get("fee",29.),step=1.,key="plan5_fee")
+        rate=b.number_input("Kurtasje i %",0.,10.,prev.get("rate",0.),step=.01,format="%.3f",key="plan5_rate")
+        spread=c.number_input("Spread og valuta i %",0.,10.,prev.get("spread",.15),step=.01,format="%.3f",key="plan5_spread")
+        st.caption("Per handel brukes høyeste av minste- og prosentkurtasje, pluss spread og valuta. Standardverdiene er eksempler.")
+        a,b,c=st.columns(3)
+        reserve=a.slider("Kontantreserve i %",0,100,prev.get("reserve",10),key="plan5_reserve")
+        cap=b.slider("Maks per aksje i %",5,100,prev.get("cap",30),key="plan5_cap")
+        sectors=c.number_input("Maks per sektor",1,15,prev.get("sectors",2),key="plan5_sectors")
+        corr=st.checkbox("Unngå aksjer med høy samvariasjon",key="plan5_corr",help="Krever 100 felles dagsavkastninger i NOK for hvert par.")
+        limit=st.slider("Maks korrelasjon",.30,.95,.80,.05,key="plan5_limit") if corr else None
+        omit=[]
+        if not adjust:
+            if len(markets)>1:
+                markets=st.multiselect("Markeder",markets,default=markets,key="plan5_markets")
+            omit=st.multiselect("Utelat selskaper",sorted(s for s in snap["symbols"] if s in ASSETS),
+                                format_func=lambda s:f"{ASSETS[s][0]} · {s}",key="plan5_omit")
+        st.button("Gjenopprett standardvalg",on_click=reset)
+    st.session_state.plan5_saved=dict(capital=capital,k=n,risk=risk,h=h,fee=fee,rate=rate,spread=spread,
+                                     reserve=reserve,cap=cap,sectors=sectors)
+    cfg=dict(max_positions=n,cash_pct=reserve,max_risk=risk,commission=fee,commission_bps=round(rate*100,5),
+             spread_bps=round(spread*100,5),sectors_limit=sectors,max_position_pct=cap)
+    if limit is not None:
+        cfg["correlation_limit"]=limit
+    if adjust:
+        show_rebalance(snap,rank,capital,cfg)
+        return
+    if not markets:
+        st.info("Velg et marked under Tilpass kostnader, reserve og utvalg.")
+        return
+    if "_outlook501" not in snap:
+        snap["_outlook501"]=forecasts(snap["prices"],snap["symbols"],snap["unadjusted"])
+    try:
+        plan=propose(snap,rank,capital,markets,cfg,pd.Timestamp.now(tz="UTC").date(),snap["_outlook501"],h,strict,omit)
+    except ValueError as error:
+        st.warning(str(error))
+        return
+    plan["cfg"]=cfg
+    rows=plan["rows"]
+    excluded=plan["excluded"]
+    st.session_state.ranked_settings=cfg
+    st.session_state.ranked_capital=capital
+    if rows:
+        st.subheader(f"Forslag · {len(rows)} av {n} plasser")
+        st.html(display(plan,h,details))
+        pos=[r for r in rows if r["net"] is not None and r["net"]>0 and r["edge"]>0]
+        missing=sum(r["net"] is None for r in rows)
+        strong=sum(bool(r["forecast"] and r["forecast"]["supported"]) for r in rows)
+        st.write(f"**{len(pos)} av {len(rows)}** har positivt estimat både i avkastning og mot indeks etter kostnader. "+
+                 (f"{missing} mangler estimat. " if missing else "")+
+                 (", ".join(r["Ticker"] for r in pos) if pos else ""))
+        st.caption(f"{strong} av {len(rows)} har støtte i testene av oppgangssannsynlighet. Avkastningsanslagene er usikre. Rangeringen følger signalpoeng. Vurder på nytt om fem handelsdager.")
+        if plan["cash"]>capital*(reserve/100+.05):
+            st.info(f"{fmt(plan['cash'])} kr står igjen. Maks {fmt(plan['budget'])} kr per plass inkluderer gebyr. Ubrukte plasser fordeles ikke på de andre aksjene.")
+        if plan["drag"]>=1:
+            st.warning(f"Kjøp og salg koster ca. {fmt(2*plan['fees'],2)} kr ved uendret kurs. Aksjene må samlet stige omtrent {fmt(plan['drag'],2)} % for å dekke det. Færre posisjoner kan senke kurtasjen, men øker konsentrasjonen.")
+        with st.expander("Hva kan jeg tape?"):
+            st.caption("Hvis alle aksjene endrer seg like mye i NOK og du selger alt. Begge handler er inkludert. Kontanter gir ingen rente. Skatt er utelatt. Større tap er mulig.")
+            for col,(shock,gain) in zip(st.columns(3),scenarios(plan)):
+                col.metric(f"Kursendring {shock:+d} %",fmt(gain,2)+" kr")
+            sectors=plan["trades"].groupby("Sektor")["Vekt"].sum().sort_values(ascending=False)
+            st.write(" · ".join(f"{s} {w:.1%}" for s,w in sectors.items()))
+            show_risk(snap["prices"],plan["trades"])
+        with st.expander("Lagre eller last ned forslaget"):
+            export=plan["trades"].copy()
+            export["Prognose handelsdager"]=h
+            export["Estimat netto (%)"]=[r["net"] for r in rows]
+            export["Mot indeks netto (pp)"]=[r["edge"] for r in rows]
+            st.download_button("Last ned CSV",export.to_csv(index=False).encode("utf-8-sig"),"papirforslag.csv")
+            render_proposal_save(plan["trades"],capital,snap["demo"])
+    else:
+        st.subheader("Ingen kjøp med disse valgene")
+        if reserve==100:
+            st.info("Hele beløpet er satt av som kontanter. Reduser reserven for å åpne for kjøp.")
+        elif strict:
+            st.info("Ingen oppfyller alle krav. Slå av estimatkravet for å sammenligne med signalene alene, eller behold kontantene.")
+        elif plan["count"]:
+            st.info(f"Det er plass til {fmt(plan['budget'],2)} kr per aksje med gebyr. Se hvilke grenser som stopper kjøp nedenfor.")
+        else:
+            st.info("Ingen tekniske kjøpssignaler i valgte markeder. Se signaloversikten for hold og selg.")
+    if not excluded.empty:
+        with st.expander(f"Hvorfor falt {len(excluded)} kandidater ut?",expanded=not rows):
+            for reason,num in excluded["Årsak"].value_counts().items():
+                st.write(f"**{num}** · {reason}")
+            names=excluded.copy()
+            names["Selskap"]=names.Ticker.map(lambda s:ASSETS[s][0])
+            st.dataframe(names[["Selskap","Ticker","Årsak"]],hide_index=True,width="stretch")
+    with st.expander("Slik velges aksjene"):
+        st.write(f"{plan['count']} tekniske kjøpskandidater. Inntil {fmt(plan['budget'],2)} kr per plass, {reserve} % reserve, maks {cap} % per aksje og {cfg['sectors_limit']} kjøp per sektor.")
+        st.write("Krever minst 10 samlede poeng, justerte kurser, risiko innenfor grensen og median dagsomsetning på minst 1 mill. kr. Aksjene sorteres etter tekniske poeng og eventuelle nyhetspoeng. Estimatkravet er valgfritt.")
+        st.caption("Prognoser beregnes som på Signaler. Mot indeks vises i prosentpoeng mot lokal indeks uten gebyrer. Kostnadsanslaget for salg bruker samme beløp som kjøpet. Faktisk kurs og valutakurs kan avvike. Flere aksjeklasser kan tilhøre samme selskap.")
+        if rows:
+            selected=st.selectbox("Undersøk et selskap",[r["Ticker"] for r in rows],format_func=lambda s:ASSETS[s][0])
+            st.button("Åpne selskapsanalyse",on_click=choose,args=(selected,))
+    st.button("Se alle signaler",on_click=open_page,args=("Signaler",))
