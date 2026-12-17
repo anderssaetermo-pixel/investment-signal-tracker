@@ -1,4 +1,15 @@
-# Investment Signal Tracker 4.17
+# Investment Signal Tracker 5.0.1
+
+## Signaler
+
+Første besøk analyserer 48 aksjer. Under Oslo-utvalg kan du bytte til hele Oslo og trykke Oppdater signaler. Katalogen fra [Euronext](https://live.euronext.com/en/markets/oslo/equities/list) per 17. desember 2026 inneholder 194 instrumenter på hovedmarkedet, 85 på Growth og 9 på Expand. Listen er et øyeblikksbilde og kan inneholde flere aksjeklasser. Nye symboler bruker ikke plass i Neon. Manglende Yahoo-kurser, ferske noteringer og gamle kurser kan begrense dekningen.
+
+Signalene viser den eksisterende regelen med standardrisiko. Prognosevelgeren endrer kun estimatene før kostnader. Porteføljebyggerens separate indeksfilter bruker andre perioder og en annen metode. Fundamentale data kan hentes i selskapsanalysen og påvirker ikke historiske resultater.
+
+Modulen outlook.py bruker 5, 21, 63, 126 eller 252 handelsdager, med inngang ved neste sluttkurs. Aksjer med felles referanseindeks deles i tredeler etter risikojustert momentum, trend, sektorstyrke og RSI. Hver dato vektes likt. Gruppens utfall trekkes mot markedsutvalget med fem perioders vekt. Fra seks egne utfall i gruppen kombineres estimatet med egen historikk med vekt min(0,5, n/(n+18)). Tidligere utfall som fortsatt er ukjente på beslutningsdatoen utelates.
+
+Oppgang vurderes med Brier-score mot utvalgets historiske oppgangsandel og gjennomsnittlig prognoseavvik. Fargemarkeringen sier ingenting om avkastningsestimatets presisjon. Testene er utforskende og omfatter dagens instrumentutvalg. Det finnes ingen garanti for kalibrering eller meravkastning. Endret utvalg eller periode kan endre estimatene.
+
 
 ## Kjøp, hold og selg
 
@@ -84,7 +95,7 @@ Skann Oslo Børs med 5 eller 10 års historikk, sett filtre i Porteføljebygger 
 - Rapportér resultatene som utforskende. Ingen uavhengig sluttest, prospektiv validering eller dokumentert meravkastning foreligger.
 
 ## Bruk
-- Trykk **Kun Oslo Børs** for å skanne 48 kuraterte Oslo-noterte selskaper, eller **Skann valgte markeder** for opptil 146 forhåndsdefinerte instrumenter og egne tickere.
+- Trykk **Kun Oslo Børs** for å skanne det valgte Oslo-utvalget, eller **Skann valgte markeder** for valgte markeder og egne tickere.
 - **Markedsoversikt / Oslo Børs**: kandidatkort, kjøp/avvent/salg, risikofarge, relative signaler, filtre, sortering og CSV. OSEBX (Yahoo-symbol OSEBX.OL) brukes som norsk lokal referanse.
 - **Instrument**: kurs/SMA50/SMA200, trendstemmer, RSI, relativ styrke, 55-dagers sluttkursbrudd, volummultiplikator, risiko og på forespørsel regnskap, EPS-revisjoner, resultatkalender og nyheter.
 - **Risiko**: utfordre rangeringen mot historisk markedsrisiko, se 21-dagers empirisk 10-persentil og hypotetisk kroneutfall. Velg 2 000 eller annet beløp. Ingen tapsgrense.

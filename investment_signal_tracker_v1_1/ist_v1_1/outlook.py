@@ -53,6 +53,46 @@ def summarize(records):
                 supported=bool(len(pred)>=12 and gain[0]>0 and abs(errors[:,0].mean())<.08))
 
 
+def blend(group,own,n):
+    # Shrink sparse stock histories towards the group. Never give them more than half the weight.
+    weight=np.where(n>=6,np.minimum(n/(n+18),.5),0.)
+    return group+(own/np.maximum(n,1)-group)*weight
+
+
+def individual(records,returns,summary):
+    """Walk forward on this instrument's same-bucket observations only."""
+    available=np.isfinite(returns)
+    count=int(available.sum())
+    if count<6:
+        return dict(summary,own=count,personal=False)
+    r=np.asarray(returns)
+    a=np.asarray(records)
+    # Subtract the benchmark return implied by the matched group's two returns.
+    y=np.column_stack((r>0,r,r-a[:,1]+a[:,2]))
+    total=np.where(available[:,None],y,0.).cumsum(axis=0)
+    center=np.array([summary[k] for k in ("up","ret","excess")])
+    point=blend(center,total[-1],count)
+    idx=np.flatnonzero(available)
+    idx=idx[idx>=5]
+    prior=idx-2
+    size=(idx-1)[:,None]
+    history=a.cumsum(axis=0)[prior]
+    base=history[:,3:]/size
+    grouped=(history[:,:3]+5*base)/(size+5)
+    past=available.cumsum()[prior,None]
+    use=past[:,0]>=6
+    pred=blend(grouped,total[prior],past)
+    errors=(pred-y[idx])[use]
+    result=dict(up=point[0],ret=point[1],excess=point[2],n=len(a),own=count,
+                personal=True,tests=len(errors),supported=False,bias=None)
+    if len(errors):
+        gain=(((base-y[idx])[use])**2-errors**2).mean(axis=0)
+        bias=errors[:,0].mean()
+        result.update(bias=bias,gain=gain[0],return_gain=gain[1],edge_gain=gain[2],
+                      supported=bool(len(errors)>=12 and gain[0]>0 and abs(bias)<.08))
+    return result
+
+
 def forecasts(prices,names,unadjusted=()):
     result={}
     groups={}
@@ -77,6 +117,7 @@ def forecasts(prices,names,unadjusted=()):
         states=bucket.to_numpy()
         for h in WINDOWS:
             samples={1:[],2:[],3:[]}
+            personal={1:[],2:[],3:[]}
             for i in reversed(range(len(x)-h-2,251,-h)):
                 end=i+h+1
                 if gaps[end]!=gaps[i] or bad[end,-1]!=bad[i-1,-1]:
@@ -93,9 +134,11 @@ def forecasts(prices,names,unadjusted=()):
                     mask=(states[i]==k)&good
                     if mask.sum()>=3:
                         samples[k].append(avg(mask)+base)
+                        personal[k].append(np.where(mask,ret[:-1],np.nan))
             for k,records in samples.items():
                 summary=summarize(records)
                 if summary:
-                    for s in bucket.columns[bucket.iloc[-1].eq(k)]:
-                        result[s]["windows"][h]=summary
+                    history=np.array(personal[k])
+                    for col in np.flatnonzero(states[-1]==k):
+                        result[cols[col]]["windows"][h]=individual(records,history[:,col],summary)
     return result

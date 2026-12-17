@@ -34,10 +34,10 @@ export default function({parentElement,data,setTriggerValue}){
    const value=r=>[r.action==='Mangler data'?null:filter==='Selg'?-r.score:r.score,est(r).up,est(r).ret,est(r).excess,r.news,r.grade==null?null:-r.grade][sort]??-Infinity
    rows.sort((a,b)=>sort===6?a.name.localeCompare(b.name,'nb'):(value(b)-value(a)||a.s.localeCompare(b.s)))
    $('#count').textContent=rows.length+' treff · '+rows.filter(r=>est(r).n).length+' med estimat'
-   $('#help').textContent='Velg en rad for detaljer. Signal vurderes på nytt etter 5 handelsdager. Prognose for '+data.windows[h]+' før kostnader. Grå søyle betyr svak teststøtte. Hold og selg gjelder hvis du eier aksjen.'
+   $('#help').textContent='Velg en rad for detaljer. Signal vurderes på nytt etter 5 handelsdager. Prognose for '+data.windows[h]+' før kostnader. Grå søyle betyr svak teststøtte. Gruppe betyr felles estimat. Hold og selg gjelder hvis du eier aksjen.'
    function cells(r){
      const f=est(r),p=f.up==null?null:Math.round(f.up*100)
-     return '<tr class="main" tabindex="0" aria-expanded="false"><td><div class="stock"><em>›</em><div>'+esc(r.s.replace(/\.OL$/,''))+'<div class="sub">'+esc(r.name)+'</div></div></div></td><td><span class="badge '+({Kjøp:'buy',Hold:'hold',Selg:'sell'}[r.action]||'')+'">'+esc(r.action)+'</span></td><td>'+num(r.price,r.price<1?3:2)+'<small class="'+tone(r.change)+'">'+sign(r.change)+'</small></td><td class="extra">'+spark(r.line)+'</td><td><div class="line">'+(p==null?'–':'<span class="bar"><i class="'+(f.supported?'good':'')+'" style="width:'+p+'%"></i></span>'+p+' %')+'</div></td><td class="wide '+tone(f.ret)+'">'+sign(f.ret)+'</td><td class="medium '+tone(f.excess)+'">'+sign(f.excess,' pp')+'</td><td class="extra">'+esc(r.risk||'–')+'</td></tr>'
+     return '<tr class="main" tabindex="0" aria-expanded="false"><td><div class="stock"><em>›</em><div>'+esc(r.s.replace(/\.OL$/,''))+'<div class="sub">'+esc(r.name)+'</div></div></div></td><td><span class="badge '+({Kjøp:'buy',Hold:'hold',Selg:'sell'}[r.action]||'')+'">'+esc(r.action)+'</span></td><td>'+num(r.price,r.price<1?3:2)+'<small class="'+tone(r.change)+'">'+sign(r.change)+'</small></td><td class="extra">'+spark(r.line)+'</td><td><div class="line">'+(p==null?'–':'<span class="bar"><i class="'+(f.supported?'good':'')+'" style="width:'+p+'%"></i></span>'+p+' %')+'</div>'+(f.n&&!f.personal?'<small>Gruppe</small>':'')+'</td><td class="wide '+tone(f.ret)+'">'+sign(f.ret)+'</td><td class="medium '+tone(f.excess)+'">'+sign(f.excess,' pp')+'</td><td class="extra">'+esc(r.risk||'–')+'</td></tr>'
    }
    $('tbody').innerHTML=rows.map(cells).join('')||'<tr><td colspan="8"><div class="empty">Ingen treff. Prøv et annet søk eller velg Alle.</div></td></tr>'
    $('.wrap').scrollTop=0
@@ -49,7 +49,7 @@ export default function({parentElement,data,setTriggerValue}){
        tr.querySelector('em').textContent=open?'⌄':'›'
        if(!open){tr.nextElementSibling.remove();return}
        const extra=document.createElement('tr')
-       const stats=f.n?'Oppgang '+num(f.up*100,0)+' % · Est. avkastning '+sign(f.ret)+' · Mot '+esc(r.benchmark)+' '+sign(f.excess,' pp')+'<br>'+f.n+' perioder · '+f.tests+' tester · '+(f.supported?'Bedre Brier-score enn grunnraten':'Svak teststøtte')+' · Prognoseavvik '+sign(f.bias,' pp'):'For lite sammenlignbar historikk. Prøv kortere horisont eller lengre kurshistorikk.'
+       const stats=f.n?'Oppgang '+num(f.up*100,0)+' % · Est. avkastning '+sign(f.ret)+' · Mot '+esc(r.benchmark)+' '+sign(f.excess,' pp')+'<br>'+(f.personal?'Egen historikk og gruppe':'Kun gruppe')+' · '+f.own+' egne av '+f.n+' perioder · '+f.tests+' tester · '+(f.supported?'Bedre Brier-score enn grunnraten':'Svak teststøtte')+' · Prognoseavvik '+sign(f.bias,' pp')+'<br>Avkastning og indeksestimat er utforskende.':'For lite sammenlignbar historikk. Prøv kortere horisont eller lengre kurshistorikk.'
        extra.innerHTML='<td colspan="8"><div class="detail"><div class="note"><b>'+esc(r.name)+' · '+esc(r.venue)+' · '+esc(r.ccy)+' · '+esc(stamp(r.day))+'</b><br>'+esc(r.reason)+' · Risiko '+esc(r.risk||'–')+'<br>'+stats+'<br>RSI '+num(r.rsi,0)+' · Mot sektor (3 mnd.) '+sign(r.peer)+' · Nyheter '+sign(r.news,' poeng',1)+' '+esc(r.drivers.join(', '))+'</div>'+(r.day?'<button>Åpne analyse →</button>':'')+'</div></td>'
        tr.after(extra)
        const btn=extra.querySelector('button')

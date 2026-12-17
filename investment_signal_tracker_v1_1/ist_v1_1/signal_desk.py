@@ -16,9 +16,9 @@ desk=st.components.v2.component("ist_market_desk",html='<div id="desk"></div>',
 
 def payload(snap,rank,details,today):
     prices=snap["prices"]
-    if "_outlook5" not in snap:
-        snap["_outlook5"]=forecasts(prices,snap["symbols"],snap["unadjusted"])
-    estimates=snap["_outlook5"]
+    if "_outlook501" not in snap:
+        snap["_outlook501"]=forecasts(prices,snap["symbols"],snap["unadjusted"])
+    estimates=snap["_outlook501"]
     markets=list({ASSETS[s][1] for s in snap["symbols"] if s in ASSETS})
     board=decisions(snap,rank,markets,today)
     rows=[]
@@ -60,8 +60,8 @@ def render(snap,rank,details,choose,launch):
         st.rerun()
     with st.expander("Slik beregnes signaler og estimater"):
         st.write("Kjøp, hold og selg følger porteføljebyggerens regler med høy risiko som øvre grense. Hold og selg gjelder eksisterende beholdninger. Nyheter påvirker signalpoeng. Vurder signalene på nytt etter fem handelsdager.")
-        st.write("Per referanseindeks rangeres aksjene i tre grupper etter volatilitetsjustert momentum over 3, 6 og 12 måneder, trend mot 50 og 200 dager, avstand til sektormedianen og RSI. Alle i samme gruppe får samme estimat. Vektene er forsøksverdier.")
-        st.write("Oppgang er estimert andel positive utfall. Avkastning er estimert gjennomsnitt i lokal valuta fra neste sluttkurs, før kostnader. Mot indeks er forskjellen i prosentpoeng. Hver historiske dato teller likt. Vi trekker estimatet mot hele utvalgets gjennomsnitt med vekten 5/(5 + antall perioder).")
-        st.write("Minst ni aksjer, tre per brukt gruppe og åtte adskilte perioder kreves. Velg 10 års historikk ved lange horisonter. Testene bruker kun avsluttede utfall. For oppgang krever vi minst 12 tester, lavere Brier-feil enn utvalgets grunnrate og under 8 prosentpoeng gjennomsnittlig avvik for å vise blågrønn søyle. Grå søyler er usikre.")
+        st.write("Per referanseindeks rangeres aksjene i tre grupper etter volatilitetsjustert momentum over 3, 6 og 12 måneder, trend mot 50 og 200 dager, avstand til sektormedianen og RSI. Ved minst seks tidligere observasjoner i samme gruppe får aksjens egen historikk vekt n/(n+18), maksimalt 50 %. Ellers vises gruppens estimat. Vektene er forsøksverdier.")
+        st.write("Oppgang er estimert andel positive utfall. Avkastning er estimert gjennomsnitt i lokal valuta fra neste sluttkurs, før kostnader. Mot indeks er forskjellen i prosentpoeng. I gruppen teller hver historiske dato likt. Vi trekker estimatet mot hele utvalgets gjennomsnitt med vekten 5/(5 + antall perioder).")
+        st.write("Minst ni aksjer, tre per brukt gruppe og åtte adskilte perioder kreves. Velg 10 års historikk ved lange horisonter. Testene bruker kun avsluttede utfall. Ved individuell vekting telles bare tester der aksjen hadde minst seks tidligere observasjoner. For oppgang krever vi minst 12 tester, lavere Brier-feil enn utvalgets grunnrate og under 8 prosentpoeng gjennomsnittlig avvik for å vise blågrønn søyle. Grå søyler er usikre.")
         st.caption("Dagens utvalg utelater tidligere avnoteringer. Overlevelsesskjevhet, manglende kurser, valuta og ulik utbyttebehandling kan påvirke resultatene. Historiske nyheter og dagens regnskapstall inngår ikke i prognosene. Ingen dokumentert meravkastning.")
         st.markdown("[Oslo-katalog per 17.12.2026](https://live.euronext.com/en/markets/oslo/equities/list) · Yahoo-symboler kan avvike. Flere aksjeklasser kan gjelde samme selskap.")

@@ -43,3 +43,17 @@ class DeskTests(unittest.TestCase):
         self.assertAlmostEqual(s['bias'],np.mean([(.5-.6)*5/(n+5) for n in (4,5,6)]))
         self.assertAlmostEqual(s['ret'],(.03*8+.02*5)/13)
         self.assertFalse(s['supported'])
+
+    def test_partial_pooling(self):
+        from outlook import individual
+        records=[[.5,0.,0.,.5,0.,0.]]*40
+        group=summarize(records)
+        own=np.full(40,np.nan)
+        own[:5]=.02
+        self.assertFalse(individual(records,own,group)["personal"])
+        own[:]=.02
+        result=individual(records,own,group)
+        self.assertAlmostEqual(result["up"],.75)
+        self.assertAlmostEqual(result["ret"],.01)
+        self.assertEqual(result["tests"],33)
+        self.assertFalse(result["supported"])
