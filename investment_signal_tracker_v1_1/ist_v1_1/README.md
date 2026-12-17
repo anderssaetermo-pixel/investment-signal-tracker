@@ -1,4 +1,10 @@
-# Investment Signal Tracker 5.1
+# Investment Signal Tracker 5.2
+
+## Prediksjon mot OSEBX
+
+Under Porteføljebygger → Prediksjon estimerer to regulariserte logistiske modeller oppgang og meravkastning over 21 handelsdager. Ridge-regresjon estimerer størrelsen på meravkastningen. Treningsdata er historiske, justerte sluttkurser i Oslo-utvalget. Resultatene ligger i økten og påvirker ikke porteføljevalget.
+
+Testdatoene ligger 21 handelsdager fra hverandre. Observasjonene går fra neste sluttkurs til sluttkurs 21 handelsdager senere. Treningen bruker bare utfall som er kjent på beslutningsdatoen. Vektene summerer til én per dato. Standardisering utføres på nytt i hver treningsperiode. Referansen fra Signaler beregnes på tilsvarende historisk skjæringsdato. Sammenligningen omfatter bare observasjoner med tilgjengelige utfall og referanse. Seleksjon av selskaper som finnes i dag og filtrering av kurshopp gir risiko for skjevhet. Resultatene er før transaksjonskostnader.
 
 ## Porteføljebygger
 
