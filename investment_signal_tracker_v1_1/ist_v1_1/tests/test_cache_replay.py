@@ -90,3 +90,40 @@ class ReplayTests(unittest.TestCase):
         p=pd.DataFrame({"DNB.OL":x,"MOWI.OL":x*2},index=pd.bdate_range("2025-01-01",periods=150))
         self.assertIn("overstiger",correlation_reason(p,"DNB.OL",["MOWI.OL"],.8,p.index[-1]))
         self.assertIn("Utilstrekkelig",correlation_reason(p,"DNB.OL",["MOWI.OL"],.8,p.index[70]))
+
+class Variants(unittest.TestCase):
+    def test_hold_band(self):
+        from research import suppress_small_trades
+        cfg=dict(commission=0,commission_bps=0,spread_bps=0,cash_pct=10,max_position_pct=30)
+        p={'a':100.,'b':100.,'c':100.}
+        self.assertEqual(suppress_small_trades({'a':20,'b':20},{'a':21,'b':14,'c':10},p,10000,cfg),{'a':21,'b':20})
+        self.assertEqual(suppress_small_trades({'a':30},{'a':31},p,10000,cfg),{'a':30})
+        self.assertEqual(suppress_small_trades({'a':0},{'a':1},p,10000,cfg),{'a':0})
+
+    def test_comparable(self):
+        from research import comparable_oslo
+        idx=pd.bdate_range('2021-01-01',periods=600)
+        p=pd.DataFrame(100.,columns=['a','b','c','d'],index=idx)
+        q=p.copy()
+        p.iloc[0,0]=np.nan
+        p.iloc[-5,1]=np.nan
+        p.iloc[-1,2]=140
+        sub,ok,bad=comparable_oslo(p,q,list(p),126,['d'])
+        self.assertEqual(ok,['a'])
+        self.assertEqual(len(sub),387)
+        self.assertEqual(len(bad),3)
+
+    def test_same_window(self):
+        from research import BUFFER,SLOW,FILLED,MOM63,CASH,RANKED
+        names=['EQNR.OL','MOWI.OL']
+        x=np.exp(np.random.default_rng(426).normal(.002,.005,(410,2)).cumsum(axis=0))*100
+        p=pd.DataFrame(x,columns=names,index=pd.bdate_range('2022-01-01',periods=len(x)))
+        cfg=dict(max_positions=5,cash_pct=10,commission=29.,commission_bps=0.,spread_bps=15.,max_position_pct=30,max_risk=3,sectors_limit=2)
+        curve,summary,log,m=replay(p,p,names,25000,cfg,6,21,volumes=p*1e5,ranked=True)
+        self.assertTrue({BUFFER,SLOW,FILLED,MOM63}.issubset(curve.columns))
+        self.assertEqual(sum(SLOW in d["Varianter"] for d in m["decisions"]),2)
+        self.assertTrue((log.Beslutning<log["Utført dato"]).all())
+        data=summary.set_index("Strategi")
+        self.assertEqual(data.loc[CASH,"Snitt kontanter"],1.)
+        self.assertLess(data.loc[FILLED,"Snitt kontanter"],data.loc[RANKED,"Snitt kontanter"])
+        np.testing.assert_allclose((data["Første halvdel"]+1)*(data["Siste halvdel"]+1),data.Totalavkastning+1)

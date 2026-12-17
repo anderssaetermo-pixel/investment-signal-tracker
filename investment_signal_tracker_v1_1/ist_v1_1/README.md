@@ -1,4 +1,12 @@
-# Investment Signal Tracker 4.15.1
+# Investment Signal Tracker 4.16
+
+## Handelsaktivitet og kapitalbruk
+
+Under Rangert papirforslag med bare Oslo Børs valgt kan du simulere endringer i en eksisterende papirportefølje. Oppgi total verdi inklusive kontanter og alle antall. Ved mangelfulle data for beholdningen skal simuleringen stoppes. Beholdningen skrives ikke til Neon. Prisene er siste tilgjengelige sluttkurser.
+
+I historisk test kan du velge hele det skannede Oslo-utvalget. Dette er en følsomhetstest på dagens utvalg. Den utelater serier med manglende kurser gjennom testperioden og 261 dager forut, samt justeringsavvik over 20 % i testperioden. Filtreringen bruker også fremtidig datadekning og kan skape seleksjonsskjevhet. Utelatte instrumenter vises og logges. Sammenlign 24 × 21 og 8 × 63 handelsdager for samme periode.
+
+Tre varianter sammenlignes med den uendrede rangeringen. Lavere handelsaktivitet prioriterer eksisterende kvalifiserte aksjer med fem tilleggspoeng og undertrykker små justeringer under tre prosent av totalverdien innenfor grensene. Hver tredje periode venter med alle nyvurderinger, også salg. Fordel ledige plasser gir større budsjett til samme valgte aksjer innenfor vekttaket. Momentum 63 og 126 gir enkle referanser. Snitt kontanter bygger på daglige sluttverdier fra første mulige handel. Resultatene er etter simulerte handelskostnader, uten skatt, nyheter og sluttlikvidasjon. Ingen av variantene velges automatisk etter resultatene.
 
 ## Begrenset kursarkiv
 

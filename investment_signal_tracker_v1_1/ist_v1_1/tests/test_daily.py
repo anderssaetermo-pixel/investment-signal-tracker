@@ -98,3 +98,19 @@ class RetryDate(unittest.TestCase):
         self.assertEqual(params[1]["end"],"2026-12-17")
         self.assertNotIn("period",params[1])
         self.assertEqual(out["DNB.OL"].Close.min(),2)
+
+    def test_rebalance_preview(self):
+        from paper_builder import rebalance_preview
+        fixture=RankedPaper()
+        fixture.setUp()
+        snap=fixture.snap
+        snap['symbols']=fixture.names
+        out,cash=rebalance_preview(snap,fixture.rank,25000,fixture.cfg,{'EQNR.OL':73},fixture.today)
+        self.assertEqual(out.set_index('Ticker').loc['EQNR.OL','Handling'],'Behold')
+        self.assertGreater(cash,2500)
+        self.assertAlmostEqual(cash+100*out.Mål.sum()+out.Kostnad.sum(),25000)
+        with self.assertRaises(ValueError):
+            rebalance_preview(snap,fixture.rank,1000,fixture.cfg,{'EQNR.OL':73},fixture.today)
+        snap['quotes'].loc[:,'EQNR.OL']=float('nan')
+        with self.assertRaises(ValueError):
+            rebalance_preview(snap,fixture.rank,25000,fixture.cfg,{'EQNR.OL':73},fixture.today)

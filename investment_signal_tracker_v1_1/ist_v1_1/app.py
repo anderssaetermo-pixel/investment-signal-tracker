@@ -206,7 +206,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v4.15.1  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v4.16  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -748,7 +748,11 @@ elif tab=="Porteføljebygger":
                 st.session_state.ranked_capital=capital
                 if "Oslo Børs" in chosen_markets:
                     st.button("Test rangeringen mot OSEBX",on_click=open_page,args=("Portefølje",))
-            show_paper(snap,capital,chosen_markets,settings,rank if ranked_mode else None)
+            if ranked_mode and chosen_markets==["Oslo Børs"] and st.checkbox("Juster en eksisterende papirportefølje"):
+                from paper_builder import show_rebalance
+                show_rebalance(snap,rank,capital,settings)
+            else:
+                show_paper(snap,capital,chosen_markets,settings,rank if ranked_mode else None)
             st.stop()
         st.session_state.research_settings=settings
         st.session_state.research_capital=capital

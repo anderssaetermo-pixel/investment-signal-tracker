@@ -30,7 +30,10 @@ def show_replay(snap,rank):
     if not opts:
         st.info("Skann Oslo Børs med 5–10 års historikk først.")
         return
-    selected=st.multiselect("Oslo-aksjer",opts,default=[s for s in ["DNB.OL","EQNR.OL","MOWI.OL","KOG.OL"] if s in opts],max_selections=len(opts) if ranked else 8)
+    broad=ranked and st.checkbox("Test hele det skannede Oslo-utvalget med sammenhengende data")
+    test_prices=snap["prices"]
+    excluded={}
+    selected=opts if broad else st.multiselect("Oslo-aksjer",opts,default=[s for s in ["DNB.OL","EQNR.OL","MOWI.OL","KOG.OL"] if s in opts],max_selections=len(opts) if ranked else 8)
     settings=st.session_state.get("ranked_settings" if ranked else "research_settings",{})
     cfg=dict(max_positions=5,cash_pct=10,max_risk=2,commission=29.,commission_bps=0.,
              spread_bps=15.,sectors_limit=2,risk_weight=.2,min_probability=.5,
@@ -42,7 +45,20 @@ def show_replay(snap,rank):
     a,b,c=st.columns(3)
     capital=a.number_input("Startkapital (NOK)",100,10000000,st.session_state.get("ranked_capital" if ranked else "research_capital",25000))
     step=b.selectbox("Handelsdager mellom forslag",[5,21,63] if ranked else [21,63])
-    periods=c.selectbox("Antall perioder",[3,6,12,24],index=1)
+    periods=c.selectbox("Antall perioder",[3,6,8,12,24],index=1)
+    if broad:
+        from research import comparable_oslo
+        try:
+            test_prices,selected,excluded=comparable_oslo(snap["prices"],snap["quotes"],opts,step*periods,snap.get("unadjusted",[]))
+        except ValueError as exc:
+            st.info(str(exc))
+            return
+        st.write(f"{len(selected)} av {len(opts)} analyserte Oslo-aksjer med i testen · {step*periods} handelsdager")
+        st.caption("Utvalget krever sammenhengende kurser gjennom hele perioden og 261 tidligere kursdager. Dette gir seleksjonsskjevhet. Resultater er utforskende.")
+        if excluded:
+            st.dataframe(pd.DataFrame(list(excluded.items()),columns=["Utelatt","Årsak"]),hide_index=True)
+        if not selected:
+            return
     a,b,c=st.columns(3)
     cfg["commission"]=a.number_input("Minstekurtasje (kr)",0.,10000.,float(cfg["commission"]))
     cfg["commission_bps"]=b.number_input("Kurtasje (bps)",0.,1000.,float(cfg["commission_bps"]))
@@ -55,13 +71,13 @@ def show_replay(snap,rank):
         st.error("Justerte kurser mangler. Fjern instrumenter uten justert serie.")
         return
     st.caption("Kurtasje er høyeste av minstebeløp og prosentsats. 15 bps = 0,15 %. Samme kostnader gjelder alle handlede strategier. Kjøp og hold har kun inngangskostnad.")
-    key=json.dumps([VERSION,ranked,rate,snap['time'],selected,capital,step,periods,cfg,snap['demo']],sort_keys=True)
+    key=json.dumps([VERSION,ranked,broad,rate,snap['time'],selected,capital,step,periods,cfg,snap['demo']],sort_keys=True)
     if st.button("Kjør historisk test",type="primary"):
         st.session_state.pop("replay_result",None)
         bar=st.progress(0,text="Beregner historiske forslag …")
         try:
-            result=replay(snap["prices"],snap["quotes"],selected,capital,cfg,periods,step,bar.progress,snap.get("volumes"),annual_cash=rate,ranked=ranked)
-            result[-1].update(synthetic=bool(snap["demo"]),retrieved=snap["time"])
+            result=replay(test_prices,snap["quotes"],selected,capital,cfg,periods,step,bar.progress,snap.get("volumes"),annual_cash=rate,ranked=ranked)
+            result[-1].update(complete_case=broad,excluded_symbols=excluded,synthetic=bool(snap["demo"]),retrieved=snap["time"])
             st.session_state.replay_result=(key,result)
         except (KeyError,ValueError) as exc:
             st.error(f"Kan ikke kjøre testen. {exc}")
@@ -88,9 +104,31 @@ def show_replay(snap,rank):
             st.warning("Mangler indekskurs ved start eller slutt. OSEBX-sammenligning er utelatt.")
         elif "OSEBX (brutto)" not in curve:
             st.info("Hull i OSEBX-serien. Bare samlet avkastning fra faktisk start- og sluttkurs vises. Ingen interpolering eller risikomål for indeksen.")
+        from research import BUFFER,SLOW,FILLED,MOM63,MOM
+        st.subheader("Hva kostet det å handle?")
+        indexed=summary.set_index("Strategi")
+        focus=indexed.loc[[RANKED,BUFFER,SLOW,FILLED,MOM63,MOM,HOLD],
+            ["Totalavkastning","Handler","Kostnader","Snitt kontanter","Maksimalt verdifall","Første halvdel","Siste halvdel"]]
+        st.dataframe(focus,column_config={col:st.column_config.NumberColumn(format="percent") for col in focus if col not in ("Handler","Kostnader")})
+        original=focus.loc[RANKED]
+        for variant in (BUFFER,SLOW,FILLED):
+            alt=focus.loc[variant]
+            st.caption(f"{variant} · {int(alt.Handler-original.Handler):+d} handler · "
+                       f"{alt.Kostnader-original.Kostnader:+.0f} kr i kostnadsendring · "
+                       f"{100*(alt.Totalavkastning-original.Totalavkastning):+.2f} prosentpoeng mot rangert")
+        with st.expander("Slik tolkes alternativene"):
+            st.write("Lavere handelsaktivitet gir eksisterende kvalifiserte posisjoner fem ekstra rangeringspoeng. "
+                     "Små justeringer under 3 % av kapitalen hoppes over innenfor beløpsgrensene. Fullt salg utsettes ikke av denne regelen.")
+            st.write(f"Hver tredje periode vurderer hele porteføljen hver {3*step}. handelsdag. "
+                     "Fordel ledige plasser fordeler kapitalen på de allerede valgte aksjene opp til maksimal posisjonsvekt.")
+            st.write("Snitt kontanter måles ved hver sluttkurs fra første mulige handel. Halvperiodene er beskrivende. "
+                     "Flere varianter testes på samme utvalg, og beste resultat kan skyldes tilfeldigheter.")
     if not (log.Strategi.eq(RANKED if ranked else BUILDER)&log.Antall.ne(0)).any():
         st.warning("Byggeren gjennomførte ingen handler. Kontantresultatet dokumenterer ingen prognoseevne.")
-    st.line_chart(curve)
+    if ranked:
+        st.line_chart(curve[[s for s in [RANKED,BUFFER,SLOW,FILLED,HOLD,"OSEBX (brutto)"] if s in curve]])
+    else:
+        st.line_chart(curve)
     st.dataframe(summary.set_index("Strategi").style.format({k:"{:.1%}" for k in ["Totalavkastning","Årlig avkastning","Årlig volatilitet","Maksimalt verdifall"]}).format({"Sluttverdi":"{:,.0f}","Kostnader":"{:,.0f}","Sharpe (0 % rente)":"{:.2f}"},na_rep="–"))
     st.caption("Hele enheter. Salg før kjøp. Utbytte tilnærmes fra justeringsfaktorer. Ingen skatt eller sluttsalg. Kontantrente beregnes per kalenderdag. Referansene bruker samme reserve, men egne utvalgsregler. OSEBX og VT i NOK er brutto sammenligninger når tilgjengelig. VT bruker amerikansk sluttkurs og siste tilgjengelige valutakurs, inntil fire dager gamle. Dagens aksjeutvalg gir seleksjons- og overlevelsesskjevhet.")
     st.caption("Minste varians og lik risiko bruker 252 dagers Ledoit–Wolf-kovarians uten shortsalg. Handlet beløp inkluderer kjøp og salg. Doble kostnader viser samme handler med ekstra gebyr og tapt rente. Endret dekning og nye ordre simuleres ikke.")

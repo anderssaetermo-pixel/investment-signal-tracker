@@ -31,7 +31,8 @@ def ranked_paper(snap,rank,markets,capital,cfg,today):
     allowed=set(markets)-{"Råvarer","Egendefinert"}
     names=rank.loc[rank.Marked.isin(allowed) & rank.Ticker.isin(ASSETS)].copy()
     names=names.drop_duplicates("Ticker")
-    names=names[names.Signal.eq("Kjøpskandidat")].sort_values(["Samlet","Ticker"],ascending=[False,True])
+    order="Prioritet" if "Prioritet" in names else "Samlet"
+    names=names[names.Signal.eq("Kjøpskandidat")].sort_values([order,"Ticker"],ascending=[False,True])
     names["Rang"]=range(1,len(names)+1)
     names["Kursdato"]=names.Dato
     return allocate(snap,capital,cfg,names,today)
@@ -175,3 +176,79 @@ def show_paper(snap,capital,markets,cfg,rank=None):
     if not excluded.empty:
         with st.expander("Utelatte kandidater",expanded=trades.empty):
             st.dataframe(excluded,hide_index=True)
+
+
+def rebalance_preview(snap,rank,capital,cfg,held,today):
+    """Manual Oslo paper positions. Capital includes the positions already held."""
+    from research import suppress_small_trades, cost
+    names=[s for s in snap['symbols'] if s in ASSETS and ASSETS[s][1]=='Oslo Børs']
+    data=rank.loc[rank.Ticker.isin(names)].set_index('Ticker')
+    if not held or not set(held).issubset(names) or any(type(q) is not int or q<=0 for q in held.values()):
+        raise ValueError("Velg Oslo-aksjer og positive, hele antall.")
+    if not set(held).issubset(data.index) or set(held)&set(snap['unadjusted']):
+        raise ValueError("Mangler justerte kurser for beholdningen. Ingen endringer beregnet.")
+    day=pd.Timestamp(data.Dato.max())
+    if not 1<=(pd.Timestamp(today)-day).days<=4:
+        raise ValueError("Oppdater kursene før ny vurdering.")
+    # No stale or unavailable quote can trigger a disposal.
+    prices={}
+    for symbol in held:
+        price=_quote(symbol,day,snap['prices'],snap['quotes'])
+        risk=snap['risk'].get(symbol,{})
+        if (pd.Timestamp(data.at[symbol,'Dato'])!=day or price is None or
+                risk.get('basis')!='NOK' or risk.get('grade') is None or
+                not pd.notna(risk.get('turnover'))):
+            raise ValueError(f"Ufullstendige data for {symbol}. Ingen endringer beregnet.")
+        prices[symbol]=float(price)
+    before=capital-sum(n*prices[s] for s,n in held.items())
+    if before<0:
+        raise ValueError("Investeringsbeløpet må inkludere verdien av alle aksjene du allerede eier.")
+    latest=rank[rank.Dato.eq(str(day.date()))].copy()
+    latest['Prioritet']=latest.Samlet+5*latest.Ticker.isin(held)
+    target,excluded,*_=ranked_paper(snap,latest,['Oslo Børs'],capital,cfg,today)
+    if not excluded.empty and excluded['Årsak'].str.contains("Utilstrekkelig|Mangler").loc[excluded.Ticker.isin(held)].any():
+        raise ValueError("Manglende data for eksisterende posisjon. Ingen endringer beregnet.")
+    if target.empty:
+        raise ValueError("Ingen kvalifiserte målposisjoner. Vurder beholdningen manuelt.")
+    prices.update(dict(zip(target.Ticker,target['Referansekurs NOK'])))
+    raw=dict(zip(target.Ticker,target.Antall))
+    plan=suppress_small_trades(raw,held,prices,capital,cfg)
+    ending=before
+    rows=[]
+    for s in sorted(set(plan)|set(held)):
+        old=held.get(s,0)
+        qty=plan.get(s,0)
+        change=qty-old
+        value=prices[s]*change
+        fee=cost(abs(value),cfg) if change else 0.
+        if change<0 and -value<=fee:
+            raise ValueError("Et salg er mindre enn kostnaden. Vurder beholdningen manuelt.")
+        ending-=value+fee
+        rows.append(dict(Ticker=s,Før=old,Mål=qty,Endring=change,
+                         Handling="Øk" if change>0 else "Reduser" if change<0 else "Behold",
+                         Kostnad=fee,Småhandel_unngått=qty!=raw.get(s,0)))
+    if ending+1e-6<capital*cfg['cash_pct']/100:
+        raise ValueError("Forslaget dekker ikke kontantreserve og kostnader. Ingen endringer beregnet.")
+    return pd.DataFrame(rows).sort_values("Endring"),round(ending,2)
+
+
+def show_rebalance(snap,rank,capital,cfg):
+    import streamlit as st
+    st.subheader("Juster en papirportefølje · Oslo Børs")
+    st.caption("Oppgi total verdi inkludert kontanter som investeringsbeløp. Fyll inn alle posisjonene. "
+               "Dette er en separat simulering i økten. Ingen lagring eller ordre.")
+    symbols=[s for s in snap["symbols"] if s in ASSETS and ASSETS[s][1]=="Oslo Børs"]
+    chosen=st.multiselect("Aksjer i papirporteføljen",symbols)
+    if not chosen:
+        return
+    cols=st.columns(3)
+    held={s:cols[i%3].number_input(f"Antall {s}",1,10000000,1,key="balance_"+s) for i,s in enumerate(chosen)}
+    st.caption("Kvalifiserte aksjer du eier får fem poeng ekstra i rangeringen. Små endringer under 3 % av totalverdien kan utelates. "
+               "Aksjer som faller ut kan få mål null. Nyhetspoeng inngår når de er aktive.")
+    try:
+        result,cash=rebalance_preview(snap,rank,capital,cfg,held,pd.Timestamp.now(tz='UTC').date())
+    except ValueError as exc:
+        st.info(str(exc))
+        return
+    st.dataframe(result,hide_index=True)
+    st.caption(f"Kontanter etter foreslåtte endringer {cash:,.2f} kr · estimerte kostnader {result.Kostnad.sum():,.2f} kr. Siste sluttkurser er brukt.")
