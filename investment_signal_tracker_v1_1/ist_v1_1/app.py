@@ -13,8 +13,10 @@ import streamlit as st
 import yfinance as yf
 from tracker import ASSETS,FX,FX_CROSS,RELATED,REGIONS,screen,features,fundamental,to_nok,portfolio,probability,lag_study,commodity_equity_lag
 
-from portfolio_builder import build_proposal, evaluate_candidates, HORIZONS
+from portfolio_builder import build_proposal, evaluate_candidates, HORIZONS, HORIZON_DAYS
 from portfolio_tracking import render_portfolio_page, render_proposal_save
+from assessment_ui import active_news, refresh_news, describe, method, explain
+from news_assessment import assess
 from radar_ui import render_news_page,render_weather_page
 from weather_engine import exposures
 from risk_engine import BENCHMARKS, BENCHMARK_NAMES, benchmark_for, enrich, risk_fundamentals, LABELS
@@ -205,10 +207,12 @@ with st.sidebar:
     extra=list(dict.fromkeys(x.strip().upper() for x in custom.split(",") if x.strip() and len(x.strip())<=20 and all(c.isalnum() or c in ".-^=" for c in x.strip())))[:10]
     symbols=list(dict.fromkeys([sym for sym,a in ASSETS.items() if a[1] in groups]+extra))
     st.caption(f"{len(symbols)} instrumenter i valgt univers")
+    include_news=st.checkbox("Vekt inn nyheter",value=True,key="include_news")
+    limit=st.slider("Maks nyhetspoeng",0,25,15,key="news_limit",disabled=not include_news)
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v4.12  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v4.13  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -257,6 +261,8 @@ if refresh or demo:
                 ranked,risk=enrich(p,volumes,ranked,quoted)
                 st.session_state.market_snapshot={"prices":p,"volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
                 st.session_state.signal_refresh_failed=False
+                if include_news and not demo:
+                    refresh_news(symbols)
                 st.session_state.fundamentals={}
                 st.session_state.pop("builder_model",None)
                 st.session_state.pop("replay_result",None)
@@ -278,11 +284,27 @@ if snap is None:
                     st.button("Kun Oslo Børs",key="home_oslo",on_click=oslo_only,width="stretch")
                 else:
                     st.button("Åpne "+title.lower(),key="home_"+page,on_click=open_page,args=(page,),width="stretch")
-        st.caption("Signalene bygger på historiske kurser. Ingen ordre sendes.")
+        st.caption("Rangeringen kan inkludere ferske nyheter. Ingen ordre sendes.")
     else:
         st.info("Skann markedet for å åpne analysen. Du kan også prøve med testdata i menyen.")
     st.stop()
 p=snap["prices"]; rank=snap["ranked"]; risk=snap["risk"]; is_demo=snap["demo"]
+feeds=active_news() if include_news and not is_demo else {}
+feeds={s:feeds[s] for s in snap["symbols"] if s in feeds}
+rank,news_details=assess(rank,feeds,limit)
+if tab in ("Markedsoversikt","Oslo Børs","Kjøp og salg","Instrument") and not is_demo:
+    if include_news:
+        if len(feeds)<sum(s in ASSETS for s in snap["symbols"]):
+            st.caption("Nyhetsskanningen dekker bare deler av utvalget eller er utløpt. Oppdater for full skanning.")
+        if st.button("Oppdater nyhetsvurdering",disabled=symbols!=snap["symbols"]):
+            refresh_news(snap["symbols"])
+            st.rerun()
+        describe(feeds)
+        if feeds:
+            st.caption(f"{int(rank.Nyhetspoeng.ne(0).sum())} av {len(rank)} analyserte instrumenter får nyhetspoeng. Utsikt gjelder fem handelsdager og er uprøvd.")
+    else:
+        st.caption("Nyhetsvekting er slått av.")
+    method()
 if is_demo: st.error("DEMO: Alle priser, volum og resultater er syntetiske.")
 st.caption(f"Oppdatert {snap['time']} UTC · {len(rank)}/{len(snap['symbols'])} analysert · siste kursdato varierer mellom børser")
 if len(rank)<len(snap["symbols"])*.85:
@@ -293,7 +315,7 @@ if tab=="Kjøp og salg":
     if st.session_state.get("signal_refresh_failed",False):
         st.warning("Forrige skanning mislyktes. Oppdater kursene før du bruker signalene.")
     elif symbols==snap["symbols"]:
-        show_signals(snap)
+        show_signals(snap,rank,news_details)
     st.stop()
 if tab in ("Markedsoversikt","Oslo Børs") and (not home):
     st.caption("Teknisk markedsoversikt · Se Kjøp og salg for signaler basert på beholdning.")
@@ -301,25 +323,26 @@ def table(df):
     st.dataframe(df,hide_index=True,width="stretch")
 def fmt(x): return f"{x:.1%}" if pd.notna(x) else "–"
 def candidate_cards(frame):
-    candidates=frame[frame.Signal.eq("Kjøpskandidat")].sort_values("Score",ascending=False).head(3)
+    candidates=frame[frame.Signal.eq("Kjøpskandidat")].sort_values("Samlet",ascending=False).head(3)
     if candidates.empty:
         st.info("Ingen positive tekniske kandidater i dette utvalget.")
         return
-    st.subheader("Høyest rangert")
+    st.subheader("Tekniske kjøpskandidater etter samlet vurdering")
     cols=st.columns(len(candidates))
     for col,(_,r) in zip(cols,candidates.iterrows()):
         with col:
             with st.container(border=True):
                 st.markdown(f'<div class="ist-card-name">{html.escape(r.Navn)}</div><div class="ist-muted">{html.escape(r.Ticker)} · {html.escape(r.Marked)}</div>',unsafe_allow_html=True)
                 risk_badge(r.Risikograd,r.Risiko)
-                st.markdown(f'<div class="ist-score">{r.Score:.2f}</div><div class="ist-muted">Teknisk rangscore</div>',unsafe_allow_html=True)
+                st.markdown(f'<div class="ist-score">{r.Samlet:.1f}</div><div class="ist-muted">Samlet · {r.Utsikt} · nyheter {r.Nyhetspoeng:+.1f}</div>',unsafe_allow_html=True)
                 st.write(f"**{pct(r.Momentum63)}** siste 63 handelsdager")
                 st.caption(f"Nedsidescenario 21d: {pct(r.Stress21)} · {r.RisikoValuta}")
                 st.button("Åpne analyse",key="card_"+r.Ticker+"_"+tab,on_click=choose_instrument,args=(r.Ticker,),width="stretch")
 def styled_rank(view):
-    display=view[["Ticker","Navn","Signal","Risiko","RisikoValuta","Score","Momentum63","RelStyrke","Risikovol","Stress21","RSI","VolumRatio","Bekreftelser","Dato"]].copy()
+    display=view[["Ticker","Navn","Utsikt","Samlet","Nyhetspoeng","Nyhetsbilde","Teknisk","Signal","Risiko","RisikoValuta","Score","Momentum63","RelStyrke","Risikovol","Stress21","RSI","VolumRatio","Bekreftelser","Dato"]].copy()
     display=display.rename(columns={"RisikoValuta":"Risikovaluta","Momentum63":"63d avk.","RelStyrke":"Mot indeks 63d","Risikovol":"Årlig vol.","Stress21":"21d 10%-persentil","VolumRatio":"Volum x"})
     for col in ["63d avk.","Mot indeks 63d","Årlig vol.","21d 10%-persentil"]: display[col]=display[col].map(fmt)
+    display=display.round({"Samlet":2,"Nyhetspoeng":2,"Teknisk":2})
     display.Score=display.Score.round(2); display.RSI=display.RSI.round(0); display["Volum x"]=display["Volum x"].round(2)
     def color_risk(v):
         i=LABELS.index(v); bg,fg=RISK_COLORS[i]; return f"background-color: {bg}; color: {fg}; font-weight: bold"
@@ -355,7 +378,7 @@ if tab in ("Markedsoversikt","Oslo Børs"):
         c2.metric("Kjøpskandidater",int(universe.Signal.eq("Kjøpskandidat").sum()))
         c3.metric("Avvent",int(universe.Signal.eq("Avvent").sum()))
         c4.metric("Salg / unngå",int(universe.Signal.eq("Salgskandidat / unngå").sum()))
-        st.caption("Teknisk rangering basert på trend og momentum. Poengsummen er ikke en sannsynlighet.")
+        st.caption("Antall gjelder tekniske signaler. Samlet rangering inkluderer aktive nyhetspoeng.")
         if tab=="Oslo Børs":
             if "OSEBX.OL" in p and p["OSEBX.OL"].notna().sum()>64:
                 index=p["OSEBX.OL"].dropna(); m=(index.iloc[-1]/index.iloc[-64]-1)
@@ -363,19 +386,22 @@ if tab in ("Markedsoversikt","Oslo Børs"):
                 st.line_chart(index.tail(126).rename("OSEBX"))
             else: st.warning("OSEBX-kurs ikke tilgjengelig. Indeksrelativ styrke skjules.")
         candidate_cards(universe)
+        with st.expander("Se bidrag fra nyheter per instrument"):
+            focus=st.selectbox("Velg ticker",universe.sort_values("Nyhetspoeng",key=abs,ascending=False).Ticker.tolist(),key="focus_"+tab)
+            explain(news_details[focus])
         st.subheader("Kandidatlisten")
         a,b,c,d=st.columns(4)
         market=a.selectbox("Marked",["Alle"]+list(universe.Marked.unique()),key="filter_market_"+tab)
         signal=b.selectbox("Signal",["Alle","Kjøpskandidat","Avvent","Salgskandidat / unngå"],key="filter_signal_"+tab)
         risk_filter=c.multiselect("Historisk risiko",LABELS,default=LABELS,key="filter_risk_"+tab)
-        sortkey=d.selectbox("Sorter",["Teknisk score","Lavest risiko","Relativ styrke","Signalbekreftelser"],key="filter_sort_"+tab)
+        sortkey=d.selectbox("Sorter",["Samlet vurdering","Teknisk score","Lavest risiko","Relativ styrke","Signalbekreftelser"],key="filter_sort_"+tab)
         v=universe[universe.Risiko.isin(risk_filter)]
         if market!="Alle": v=v[v.Marked==market]
         if signal!="Alle": v=v[v.Signal==signal]
         if sortkey=="Lavest risiko": v=v.sort_values(["Risikograd","Score"],ascending=[True,False])
         elif sortkey=="Relativ styrke": v=v.sort_values("RelStyrke",ascending=False,na_position="last")
         elif sortkey=="Signalbekreftelser": v=v.sort_values(["Bekreftelser","Score"],ascending=False)
-        else: v=v.sort_values("Score",ascending=signal=="Salgskandidat / unngå")
+        else: v=v.sort_values("Samlet" if sortkey=="Samlet vurdering" else "Score",ascending=signal=="Salgskandidat / unngå")
         styled_rank(v)
         st.download_button("Eksporter signaler og risiko (CSV)",v.to_csv(index=False).encode("utf-8-sig"),"signals_risk.csv","text/csv",key="export_"+tab)
         st.caption("Kjøpskandidat = original trend/momentum-heuristikk. Ekstra bekreftelser vises separat; de er ikke testet som del av strategien.")
@@ -402,6 +428,8 @@ elif tab=="Instrument":
     symbol=st.selectbox("Instrument",rank.Ticker.tolist(),key="detail_symbol",format_func=lambda x:f"{x} · {ASSETS.get(x,(x,))[0]}")
     r=rank[rank.Ticker==symbol].iloc[0]; d=risk[symbol]
     st.subheader(f"{r.Navn} · {r.Ticker}")
+    st.metric(f"Utsikt fem handelsdager · {r.Utsikt}",f"{r.Samlet:.1f} poeng",f"{r.Nyhetspoeng:+.2f} fra nyheter")
+    explain(news_details[symbol])
     st.write(f"**{r.Signal}** · {r.Marked} / {r.Sektor} · Kurs per {r.Dato}")
     a,b,c=st.columns(3); a.metric("Teknisk score",f"{r.Score:.2f}"); b.metric("6 mnd. momentum",pct(r.Momentum126)); c.metric("RSI (14d)",num(d["rsi"],0))
     pp=p[symbol].dropna()
@@ -460,7 +488,7 @@ elif tab=="Instrument":
             bb.button("Åpne væreksponering",on_click=open_radar,args=("Værradar",symbol),width="stretch")
             st.caption(f"Kartlagt væreksponering: {', '.join(dict.fromkeys(x.area for x in exposures(symbol)))}.")
         else: bb.caption("Ingen spesifikk væreksponering kartlagt.")
-        st.caption("Nyhets- og værindikatorer påvirker ikke eksisterende signal eller porteføljevekter.")
+        st.caption("Markedsskanningen vekter nyheter i samlet vurdering. Porteføljereglene er uendret.")
     st.caption("Råvarefutures er prisindikatorer, ikke direkte handelbare aksjer. Nyheter og regnskap kan forklare en kandidat, men gir ingen garanti for avkastning.")
 elif tab=="Risiko":
     st.subheader("Risikobildet")
@@ -695,7 +723,7 @@ elif tab=="Porteføljebygger":
             required={"Ticker","Dager","Forecast","BaseRate","BSS","Godkjent","Årsak"}
             if required.issubset(audit_frame.columns):
                 market_tickers=eligible_rank.loc[eligible_rank.Marked.isin(chosen_markets),"Ticker"]
-                watch=audit_frame.loc[audit_frame.Ticker.isin(market_tickers) & audit_frame.Dager.isin([{"Kort · 5 handelsdager":5,"Mellomlang · 21 handelsdager":21,"Lang · 63 handelsdager":63}[h] for h in horizons]) & audit_frame.Godkjent.eq(False)].copy()
+                watch=audit_frame.loc[audit_frame.Ticker.isin(market_tickers) & audit_frame.Dager.isin([HORIZON_DAYS[h] for h in horizons]) & audit_frame.Godkjent.eq(False)].copy()
                 watch=watch.loc[(watch.BSS>0)&(watch.Forecast>watch.BaseRate)&(watch.Forecast>=min_prob/100)]
                 watch=watch.sort_values(["BSS","Forecast"],ascending=False)
                 st.caption("Positiv historisk Brier-gevinst og estimat over basisrate, men ikke bestått full validering. Ikke rangert etter forventet avkastning; ingen kapital tildeles.")

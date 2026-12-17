@@ -16,7 +16,7 @@ def freeze(snapshot, audit, trades, settings, created):
             continue
         rows.append(dict(symbol=s,h=m['Dager'],asof=m['AsOf'],p=m['Forecast'],
                          base=m['BaseRate'],passed=bool(m['Godkjent']),selected=(s,m['Tag']) in selected))
-    return json.dumps(dict(schema='ist-forward-1',created=created,version='4.12',
+    return json.dumps(dict(schema='ist-forward-1',created=created,version='4.13',
                           universe=list(snapshot['symbols']),settings=settings,rows=rows),
                       ensure_ascii=False,allow_nan=False,sort_keys=True)
 

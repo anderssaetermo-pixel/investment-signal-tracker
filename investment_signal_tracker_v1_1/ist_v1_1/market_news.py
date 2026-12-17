@@ -1,51 +1,129 @@
-"""Batched market-wide headline discovery using the existing free GDELT source."""
+"""Market-wide discovery. Queries contain curated names only."""
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
+from xml.etree import ElementTree
+import re
 import time
+
 import event_engine as e
 
-def batches(symbols, max_chars=220, max_names=8):
-    group=[]
+
+def query_for_group(group):
+    terms = list(dict.fromkeys(term for _, names in group for term in names))
+    return terms[0] if len(terms) == 1 else "(" + " OR ".join(terms) + ")"
+
+
+def batches(symbols, max_chars=215, max_names=8):
+    group = []
     for symbol in dict.fromkeys(symbols):
-        term=e.query_for(symbol)
-        candidate=group+[(symbol,term)]
-        query="("+" OR ".join(t for _,t in candidate)+")"
-        if group and (len(query)>max_chars or len(candidate)>max_names):
+        names = re.findall(r'"[^"]+"', e.query_for(symbol))
+        entry = (symbol, names)
+        if group and (len(group) >= max_names or
+                      len(query_for_group(group + [entry])) > max_chars):
             yield group
-            group=[]
-        group.append((symbol,term))
+            group = []
+        group.append(entry)
     if group:
         yield group
 
-def scan(symbols,days=3,progress=None):
-    symbols=list(dict.fromkeys(symbols))
-    results={s:{"articles":[],"status":[]} for s in symbols}
-    groups=list(batches(symbols))
-    for i,group in enumerate(groups):
-        query="("+" OR ".join(t for _,t in group)+")"
+
+def parse_rss(raw):
+    if len(raw) > 3000000 or b'<!DOCTYPE' in raw.upper():
+        raise ValueError("Ugyldig RSS")
+    channel = ElementTree.fromstring(raw).find("channel")
+    if channel is None:
+        raise ValueError("Mangler RSS-kanal")
+    rows = []
+    for item in channel.findall("item"):
+        source = item.findtext("source") or "Ukjent"
+        title = (item.findtext("title") or "").removesuffix(" - " + source)
         try:
-            with e.GDELT_LOCK:
-                elapsed=time.monotonic()-e._last_gdelt
-                if elapsed<5:
-                    time.sleep(5-elapsed)
-                e._last_gdelt=time.monotonic()
-                payload=e.get_json(e.GDELT_URL,{"query":query,"mode":"artlist","format":"json","maxrecords":250,"timespan":f"{days}d","sort":"datedesc"})
-            if not isinstance(payload,dict) or not isinstance(payload.get("articles"),list):
-                raise ValueError("Ugyldig svar")
-            items=payload["articles"]
-            for s,_ in group:
-                articles=[]
-                for item in items:
-                    if not isinstance(item,dict) or not e.match_title(item.get("title",""),s):
-                        continue
-                    a=e.article(s,item.get("title"),item.get("url"),item.get("domain"),item.get("seendate"),"Først sett (UTC)","GDELT")
-                    if a:
-                        articles.append(a)
-                results[s]["articles"]=e.merge_articles([articles],days)
-                results[s]["status"]=[("GDELT gruppe","OK",len(items))]
-        except Exception:
-            for s,_ in group:
-                results[s]["status"]=[("GDELT gruppe","Utilgjengelig / begrenset",None)]
+            stamp = parsedate_to_datetime(item.findtext("pubDate") or "")
+            if stamp.tzinfo is None:
+                continue
+        except (TypeError, ValueError, OverflowError):
+            continue
+        rows.append(dict(title=title, url=item.findtext("link"), domain=source,
+                         seendate=stamp.isoformat()))
+    if not rows and channel.find("item") is not None:
+        raise ValueError("Ugyldige tidsstempler")
+    return rows
+
+
+def fetch_group(provider, query, days, norwegian):
+    if provider == "Google News":
+        region = ("no", "NO", "NO:no") if norwegian else ("en-US", "US", "US:en")
+        params = dict(q=f"{query} when:{days}d", hl=region[0], gl=region[1], ceid=region[2])
+        req = Request("https://news.google.com/rss/search?" + urlencode(params),
+                      headers={"User-Agent": "InvestmentSignalTracker/4.13"})
+        with urlopen(req, timeout=7) as response:
+            return parse_rss(response.read(3000001))
+    with e.GDELT_LOCK:
+        time.sleep(max(0, 5 - (time.monotonic() - e._last_gdelt)))
+        e._last_gdelt = time.monotonic()
+        data = e.get_json(e.GDELT_URL, dict(query=query, mode="artlist", format="json",
+                          maxrecords=250, timespan=f"{days}d", sort="datedesc"), timeout=8)
+    if not isinstance(data, dict) or not isinstance(data.get("articles"), list):
+        raise ValueError("Ugyldig GDELT-svar")
+    return data["articles"]
+
+
+def discover(requests, days=3, fetch=fetch_group, progress=None):
+    failed = {}
+    for i, (query, norwegian) in enumerate(requests):
+        attempts = []
+        for provider, limit in (("Google News", 100), ("GDELT", 250)):
+            if failed.get(provider, 0) >= 2:
+                attempts.append((provider, "Pauset etter feil", None))
+                continue
+            try:
+                items = fetch(provider, query, days, norwegian)
+            except Exception as exc:
+                failed[provider] = 2 if getattr(exc, "code", None) == 429 else failed.get(provider, 0)+1
+                attempts.append((provider, "Utilgjengelig", None))
+                continue
+            failed[provider] = 0
+            attempts.append((provider, "Treffgrense" if len(items)>=limit else "OK", len(items)))
+            yield items, attempts
+            break
+        else:
+            yield [], attempts
         if progress:
-            progress((i+1)/len(groups))
-    for result in results.values():
-        result["summary"]=e.summary(result["articles"])
+            progress((i+1)/len(requests))
+
+
+def scan(symbols, days=3, progress=None, fetch=fetch_group):
+    symbols = list(dict.fromkeys(symbols))
+    groups = [(g, local) for local in (True, False)
+              for g in batches(s for s in symbols if (e.ASSETS[s][1]=="Oslo Børs")==local)]
+    queries = [(query_for_group(g), local) for g, local in groups]
+    results = {}
+    for (group, _), (items, status) in zip(groups, discover(queries, days, fetch, progress), strict=True):
+        provider = status[-1][0]
+        kind = "Publisert" if provider == "Google News" else "Først sett"
+        for symbol, _ in group:
+            articles = []
+            for item in items:
+                if not isinstance(item, dict) or not e.match_title(item.get("title"), symbol):
+                    continue
+                a = e.article(symbol, item.get("title"), item.get("url"), item.get("domain"),
+                              item.get("seendate"), kind, provider)
+                if a and a.timestamp and a.matched:
+                    articles.append(a)
+            unique = e.merge_articles([articles], days)
+            results[symbol] = dict(articles=unique, status=status, summary=e.summary(unique))
     return results
+
+
+def timeline(results):
+    rows = {}
+    for s, result in results.items():
+        for a in result["articles"]:
+            key = e.folded(a.title)
+            row = rows.setdefault(key, {"Ticker": [], "Tittel": a.title, "UTC": a.timestamp,
+                                        "Tidstype": a.time_kind, "Kilde": a.source, "Lenke": a.url,
+                                        "Hendelse": a.category})
+            row["Ticker"].append(s)
+    return sorted(rows.values(), key=lambda r: r["UTC"], reverse=True)

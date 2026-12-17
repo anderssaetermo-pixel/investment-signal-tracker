@@ -15,6 +15,10 @@ GDELT_URL = "https://api.gdeltproject.org/api/v2/doc/doc"
 GDELT_LOCK = threading.Lock()
 _last_gdelt = 0.0
 ALIASES = {
+    "BP.L": ("BP plc","BP shares","BP stock","British Petroleum"),
+    "SHEL.L": ("Shell plc","Shell shares","Shell stock","Shell oil"),
+    "ODF.OL": ("Odfjell SE","Odfjell Tankers"),
+    "ENTRA.OL": ("Entra ASA","Entra eiendom","Entra-aksjen"),
     "EQNR.OL": ("Equinor",), "AKRBP.OL": ("Aker BP",), "VAR.OL": ("Vår Energi","Var Energi"),
     "MOWI.OL": ("Mowi",), "SALM.OL": ("SalMar",), "LSG.OL": ("Lerøy Seafood","Leroy Seafood"),
     "BAKKA.OL": ("Bakkafrost",), "AUSS.OL": ("Austevoll Seafood",),
@@ -39,6 +43,11 @@ ALIASES = {
 }
 # Conservative explicit phrases. General sector/geopolitics are context only.
 RULES = [
+    ("Analytikerendring", 1, r"\b(upgraded to buy|raises? price target|hever kursmålet|oppgraderer til kjøp)\b"),
+    ("Analytikerendring", -1, r"\b(downgraded to sell|cuts? price target|senker kursmålet|nedgraderer til salg)\b"),
+    ("Utbytte", 1, r"\b(raises? dividend|dividend hike|øker utbyttet|høyere utbytte)\b"),
+    ("Utbytte", -1, r"\b(cuts? dividend|suspends? dividend|kutter utbyttet|stanser utbytte)\b"),
+    ("Kontrakt / ordre", -1, r"\b(loses? contract|contract cancelled|mister kontrakt|kansellerer kontrakt)\b"),
     ("Resultatvarsel / nedjustering", -2, r"\b(profit warning|cuts? (?:full.year )?(?:guidance|outlook|forecast)|lowers? (?:guidance|outlook)|miss(?:es|ed) (?:earnings|estimates|expectations)|nedjuster\w*|resultatvarsel|svakere enn ventet)\b"),
     ("Oppjustert forventning / resultat", 2, r"\b(raises? (?:full.year )?(?:guidance|outlook|forecast)|upgrades? guidance|beats? (?:earnings|estimates|expectations)|above expectations|oppjuster\w*|bedre enn ventet)\b"),
     ("Kontrakt / ordre", 1, r"\b(wins? (?:a |new |major )?contract|awarded (?:a |new |major )?contract|secures? (?:a |new )?contract|contract award|tildelt (?:en )?kontrakt|vinner (?:en )?kontrakt|inngår (?:en )?kontrakt)\b"),
@@ -87,7 +96,7 @@ def match_title(title,symbol):
 def classify(title):
     text=folded(title)
     # Questions, speculative predictions, denial and negation are not verified events.
-    if "?" in text or re.search(r"\b(may|could|might|reportedly|rumou?r|denies|no longer|not|kan|mulig|rykte\w*|avviser|ikke)\b",text):
+    if "?" in text or re.search(r"\b(may|could|might|if|would|reportedly|fears?|no|uten|frykter|dersom|unngår|avoids?|rumou?r|denies|no longer|not|kan|mulig|rykte\w*|avviser|ikke)\b",text):
         return "Ubekreftet / kontekst", None, "Uklart"
     hits=[(name,n) for name,n,pat in RULES if re.search(pat,text,re.I)]
     if not hits: return "Øvrig omtale",None,"Uklart"
@@ -112,7 +121,7 @@ def parse_time(value):
         if re.fullmatch(r"\d{8}T\d{6}Z",s): return datetime.strptime(s,"%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
         d=datetime.fromisoformat(s.replace("Z","+00:00"))
         return d.replace(tzinfo=timezone.utc) if d.tzinfo is None else d.astimezone(timezone.utc)
-    except (ValueError,TypeError,OverflowError): return None
+    except (ValueError,TypeError,OverflowError,OSError): return None
 
 def article(symbol,title,url,source,ts,time_kind,provider):
     title=str(title or "").strip()[:300]
@@ -149,7 +158,7 @@ def merge_articles(groups,days=7,now=None):
     flat.sort(key=lambda a:(a.provider!="Yahoo Finance",not bool(a.timestamp),a.title))
     for a in flat:
         d=parse_time(a.timestamp)
-        if d is not None and (d<cutoff or d>now+timedelta(minutes=15)): continue
+        if d is not None and (d<cutoff or d>now): continue
         key=re.sub(r"[^\w]+"," ",folded(a.title)).strip()
         if a.url in seen_urls or key in seen_titles: continue
         seen_urls.add(a.url);seen_titles.add(key);out.append(a)
@@ -157,7 +166,7 @@ def merge_articles(groups,days=7,now=None):
 
 def summary(articles,now=None):
     now=now or datetime.now(timezone.utc)
-    evidence=[a for a in articles if a.matched and a.direction not in (None,0) and parse_time(a.timestamp) is not None]
+    evidence=[a for a in articles if a.matched and a.direction not in (None,0) and (stamp:=parse_time(a.timestamp)) is not None and stamp<=now]
     # Average signed heuristic points, exponential age weighting. Not a probability.
     weights=[2**(-max(0,(now-parse_time(a.timestamp)).total_seconds()/86400)/3) for a in evidence]
     score=50*sum(a.direction*w for a,w in zip(evidence,weights))/sum(weights) if weights else None

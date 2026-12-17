@@ -34,7 +34,7 @@ def read_holdings(symbols,demo,group):
                               help="Tomt valg betyr ingen beholdning. Valget gjelder bare i denne økten."))
 
 
-def show_signals(snap):
+def show_signals(snap,rank,news_details):
     st.subheader("Kjøps- og salgssignaler")
     st.caption("Eksperimentell trendregel · siste avsluttede handelsdag · lokal valuta · ingen automatisk handel")
     groups=[k for k in GROUPS if len(universe(snap['symbols'],k))>=5]
@@ -53,6 +53,8 @@ def show_signals(snap):
     except ValueError as exc:
         st.warning(str(exc))
         return
+    rows=rows.merge(rank[["Ticker","Samlet","Nyhetspoeng","Utsikt","Nyhetsbilde"]],on="Ticker",how="left")
+    st.caption("Signal følger trendregelen. Utsikt inkluderer aktive nyheter. Historikktesten nedenfor gjelder bare trendregelen.")
     missing=rows.Signal.eq('Mangler data')
     st.caption(f"{rows.Kursdato.iloc[0]} · {len(rows)-missing.sum()} av {len(rows)} aksjer · {RULE}")
     if missing.any():
@@ -66,7 +68,9 @@ def show_signals(snap):
     st.warning("Regelen har ikke dokumentert meravkastning. Kjøp og Selg viser når vilkårene er oppfylt. Sjekk historisk resultat nedenfor.")
     a,b=st.columns(2)
     view=a.selectbox("Vis signaler",['Alle','Kjøp og selg','Min beholdning','Endret siden forrige handelsdag']+labels)
-    visible=rows[~missing]
+    visible=rows[~missing].copy()
+    if st.checkbox("Sorter etter samlet vurdering",value=True):
+        visible=visible.sort_values("Samlet",ascending=False)
     if view in labels:
         visible=visible[visible.Signal.eq(view)]
     elif view=='Kjøp og selg':
@@ -81,7 +85,7 @@ def show_signals(snap):
     if visible.empty:
         st.info("Ingen treff i valgt filter.")
     else:
-        display=visible[['Signal','Ticker','Navn','Forrige','Grunn','Rang','Momentum63','Avstand200']].copy()
+        display=visible[['Signal','Ticker','Navn','Utsikt','Samlet','Nyhetspoeng','Nyhetsbilde','Forrige','Grunn','Rang','Momentum63','Avstand200']].copy()
         for key in ['Momentum63','Avstand200']:
             display[key]=display[key].map(lambda v:f"{v:+.1%}")
         display.rename(columns={'Momentum63':'63 dager','Avstand200':'Fra SMA200'},inplace=True)
@@ -91,6 +95,8 @@ def show_signals(snap):
             return ''
         st.dataframe(display.style.map(highlight,subset=['Signal']),hide_index=True,width="stretch")
         ticker=st.selectbox("Se kurs og trend",visible.Ticker.tolist())
+        from assessment_ui import explain
+        explain(news_details.get(ticker))
         close=data['price'][ticker]
         st.line_chart(pd.DataFrame({'Justert kurs':close,'SMA200':close.rolling(200).mean()}).tail(252))
     with st.expander("Hva utløser signalene?"):
