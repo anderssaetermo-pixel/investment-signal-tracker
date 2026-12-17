@@ -690,6 +690,21 @@ elif tab=="Porteføljebygger":
         with st.expander("Modellforsøk og usikkerhet"):
             st.write("Krever positiv Brier-gevinst i begge halvperioder og i et utvalg uten overlapp, minst 12 tidsblokker, positiv nedre intervallgrense og en ensidig tilnærmet test med Bonferroni-korreksjon for skannen.")
             st.dataframe(pd.DataFrame(st.session_state.get("model_audit",[])).drop(columns=["Forecast","BaseRate"],errors="ignore"))
+        with st.expander("Observasjonsliste · ikke godkjente kjøpssignaler",expanded=not any(estimates.values())):
+            audit_frame=pd.DataFrame(st.session_state.get("model_audit",[]))
+            required={"Ticker","Dager","Forecast","BaseRate","BSS","Godkjent","Årsak"}
+            if required.issubset(audit_frame.columns):
+                market_tickers=eligible_rank.loc[eligible_rank.Marked.isin(chosen_markets),"Ticker"]
+                watch=audit_frame.loc[audit_frame.Ticker.isin(market_tickers) & audit_frame.Dager.isin([{"Kort · 5 handelsdager":5,"Mellomlang · 21 handelsdager":21,"Lang · 63 handelsdager":63}[h] for h in horizons]) & audit_frame.Godkjent.eq(False)].copy()
+                watch=watch.loc[(watch.BSS>0)&(watch.Forecast>watch.BaseRate)&(watch.Forecast>=min_prob/100)]
+                watch=watch.sort_values(["BSS","Forecast"],ascending=False)
+                st.caption("Positiv historisk Brier-gevinst og estimat over basisrate, men ikke bestått full validering. Ikke rangert etter forventet avkastning; ingen kapital tildeles.")
+                if watch.empty:
+                    st.info("Ingen observasjoner oppfyller disse minimumskravene.")
+                else:
+                    st.dataframe(watch[["Ticker","Dager","Forecast","BaseRate","BSS","Årsak"]],hide_index=True,column_config={c:st.column_config.NumberColumn(c,format="percent") for c in ["Forecast","BaseRate","BSS"]})
+            else:
+                st.info("Ingen fullstendige modellforsøk tilgjengelig.")
         proposal=build_proposal(eligible_rank,risk,p,snap["quotes"],capital=capital,markets=chosen_markets,estimates=estimates,model_errors=model_errors,**st.session_state.research_settings)
         trades=proposal["trades"]
         if not is_demo and "forecast_created" in st.session_state:
