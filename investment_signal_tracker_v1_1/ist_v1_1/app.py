@@ -71,7 +71,8 @@ def choose_instrument(symbol):
     st.session_state.detail_symbol=symbol
 def launch(page):
     st.session_state.page=page
-    if st.session_state.get("market_snapshot") is None:
+    snap=st.session_state.get("market_snapshot")
+    if snap is None or st.session_state.get("signal_refresh_failed",False):
         st.session_state.scan_requested=True
 
 def open_page(page):
@@ -187,7 +188,7 @@ with st.sidebar:
     st.markdown('<div class="ist-brand"><span class="ist-logo"><i style="height:38%"></i><i style="height:68%"></i><i style="height:100%"></i></span>Investment<br>Signal Tracker</div>',unsafe_allow_html=True)
     core={"Markedsoversikt":"dashboard","Kjøp og salg":"show_chart","Porteføljebygger":"tune","Min portefølje":"account_balance_wallet"}
     for page,icon in core.items():
-        st.button(page,icon=f":material/{icon}:",key=f"nav_{page}",type="primary" if tab==page else "tertiary",on_click=launch if page=="Porteføljebygger" else open_page,args=(page,),width="stretch")
+        st.button(page,icon=f":material/{icon}:",key=f"nav_{page}",type="primary" if tab==page else "tertiary",on_click=launch if page in ("Porteføljebygger","Kjøp og salg") else open_page,args=(page,),width="stretch")
     with st.expander("Flere verktøy",expanded=tab not in core):
         for page in PAGES:
             if page not in core:
@@ -206,7 +207,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v4.16  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v4.17  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -352,7 +353,13 @@ if tab=="Kjøp og salg":
     if st.session_state.get("signal_refresh_failed",False):
         st.warning("Forrige skanning mislyktes. Oppdater kursene før du bruker signalene.")
     elif symbols==snap["symbols"]:
-        show_signals(snap,rank,news_details)
+        from decisions import show_decisions
+        rule=st.radio("Signalmetode",["Samlet vurdering","Trend · RS63"],horizontal=True)
+        if rule=="Samlet vurdering":
+            level=st.selectbox("Høyeste historiske risiko ved kjøp",list(range(4)),index=2,format_func=lambda v:LABELS[v])
+            show_decisions(snap,rank,groups,level,details=news_details)
+        else:
+            show_signals(snap,rank,news_details)
     st.stop()
 if tab in ("Markedsoversikt","Oslo Børs") and (not home):
     st.caption("Teknisk markedsoversikt · Se Kjøp og salg for signaler basert på beholdning.")
@@ -685,6 +692,7 @@ elif tab=="Vær og lag":
 elif tab=="Porteføljebygger":
     st.subheader("Porteføljebygger")
     from paper_builder import explain, show_paper
+    signal_area=st.container()
     mode=st.radio("Metode",["Rangert papirforslag","Trend · papirportefølje (Oslo)","Modell med usikkerhetsfilter"],horizontal=True)
     ranked_mode=mode.startswith("Rangert")
     is_paper=ranked_mode or mode.startswith("Trend")
@@ -696,16 +704,21 @@ elif tab=="Porteføljebygger":
                 refresh_news(snap["symbols"])
                 st.rerun()
     elif not is_paper:
-        st.caption("Den strenge modellen kan returnere null kjøp, også med tilfeldige demokurser. Velg Rangert papirforslag for et alternativ.")
+        st.caption("Denne modellen tester positiv NOK-avkastning, ikke om aksjen slår indeksen. Null godkjente modeller er mulig. Se signalene øverst eller velg Rangert papirforslag.")
     if st.session_state.get("signal_refresh_failed",False) or snap["symbols"]!=symbols:
-        st.warning("Oppdater kursene for valgt marked før du bygger porteføljen.")
+        st.warning("Markedsvalget har endret seg eller siste oppdatering feilet.")
+        st.button("Hent kursene og bygg på nytt",on_click=lambda:st.session_state.update(scan_requested=True),type="primary")
         st.stop()
+    def reset_builder():
+        for key in list(st.session_state):
+            if key.startswith("builder_") and key!="builder_model" or key=="limit_correlation":
+                st.session_state.pop(key,None)
+    st.button("Nullstill rammer og filtre",on_click=reset_builder,help="Gjenoppretter standard beløp og risikogrenser. Lagrede porteføljer berøres ikke.")
     if not is_paper: st.caption("Kombinerer tekniske kjøpskandidater med eksperimentelle modellestimater for positiv NOK-avkastning og historisk risiko. Ingen ordre sendes.")
     if "quotes" not in snap:
         st.warning("Oppdater skannen for å hente ujusterte sluttkurser til porteføljebyggeren.")
     else:
-        with st.container(border=True):
-            st.markdown("**Investeringsramme**")
+        with st.expander("Investeringsramme og kostnader",expanded=not ranked_mode):
             a,b,c=st.columns([1.45,1,1])
             capital=a.number_input("Investeringsbeløp (NOK)",min_value=100,max_value=10000000,value=25000,step=1000,key="builder_capital",help="Inkluderer estimert kurtasje og eventuell kontantreserve.")
             max_positions=b.slider("Maks antall kjøp",1,15,5,key="builder_k")
@@ -740,6 +753,11 @@ elif tab=="Porteføljebygger":
             commission=fee,commission_bps=commission_bps,spread_bps=bps,sectors_limit=sector_cap,
             horizons=horizons,risk_weight=risk_weight/100,min_probability=min_prob/100,
             max_position_pct=max_position_pct,weight_exponent=weight_exponent)
+        if not ranked_mode:
+            with signal_area:
+                from decisions import show_decisions
+                st.caption("Uavhengig signaloversikt · Metoden under styrer hvilke posisjoner som får plass.")
+                show_decisions(snap,rank,chosen_markets,max_risk,details=news_details)
         if is_paper:
             if ranked_mode:
                 if st.checkbox("Begrens samvariasjon mellom aksjer",key="limit_correlation",help="Bruker NOK-avkastning fra de siste 126 dagsintervallene. Krever minst 100 felles avkastninger per par."):
@@ -752,7 +770,7 @@ elif tab=="Porteføljebygger":
                 from paper_builder import show_rebalance
                 show_rebalance(snap,rank,capital,settings)
             else:
-                show_paper(snap,capital,chosen_markets,settings,rank if ranked_mode else None)
+                show_paper(snap,capital,chosen_markets,settings,rank if ranked_mode else None,signal_area,news_details)
             st.stop()
         st.session_state.research_settings=settings
         st.session_state.research_capital=capital

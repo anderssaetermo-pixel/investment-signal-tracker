@@ -10,7 +10,7 @@ from tracker import ASSETS, screen, stats, features
 from risk_engine import enrich
 from portfolio_builder import build_proposal, evaluate_candidates, order_cost
 
-VERSION = "4.16"
+VERSION = "4.17"
 BUILDER = "Modell med usikkerhetsfilter"
 RANKED = "Rangert uten nyheter"
 BUFFER = "Lavere handelsaktivitet"

@@ -1,4 +1,12 @@
-# Investment Signal Tracker 4.16
+# Investment Signal Tracker 4.17
+
+## Kjøp, hold og selg
+
+Porteføljebygger og Kjøp og salg viser samme grunnregel før kapital- og sektorgrenser. Uten beholdning vises en generell indikasjon per aksje. Hold og Selg gjelder kun eiere. Ved valgt beholdning får eide aksjer Hold eller Selg, og øvrige aksjer Kjøp eller Avvent. Ufullstendige eller gamle kursdata gir ingen handling. En ny papirportefølje antar tom startbeholdning. Justering av en eksisterende papirportefølje er et eget valg.
+
+Kjøp krever positiv trend etter den tekniske regelen, minst ti samlede poeng, målt likviditet og risiko innenfor grensen. Selg krever negativ trend og høyst minus ti samlede poeng. Disse forsøksgrensene gir ingen garanti for meravkastning. Det separate modellfilteret måler positiv NOK-avkastning.
+
+Indekskontrollen sammenligner samme historiske trendkategori med relevant lokal indeks. Den måler fra første sluttkurs etter signalet og fem handelsdager frem, i ikke-overlappende perioder forankret i siste kursdato. Hull i kursvinduet utelates, uten interpolering. Minst 20 observasjoner kreves. Median og treffandel beskriver historikken før kostnader. Historiske nyheter, risiko og likviditet er ikke med i denne kontrollen.
 
 ## Handelsaktivitet og kapitalbruk
 

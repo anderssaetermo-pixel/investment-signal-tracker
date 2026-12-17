@@ -120,7 +120,7 @@ def allocate(snap,capital,cfg,candidates,today=None):
     return pd.DataFrame(rows),pd.DataFrame(excluded),float(cash),len(candidates),float(budget)
 
 
-def show_paper(snap,capital,markets,cfg,rank=None):
+def show_paper(snap,capital,markets,cfg,rank=None,signal_area=None,details=None):
     import streamlit as st
     from portfolio_tracking import render_proposal_save
     from research_ui import show_risk
@@ -145,6 +145,11 @@ def show_paper(snap,capital,markets,cfg,rank=None):
     except ValueError as exc:
         st.warning(str(exc))
         return
+    if ranked and signal_area is not None:
+        from decisions import show_decisions
+        with signal_area:
+            st.caption(f"Papirportefølje · {capital:,.0f} kr · maks {cfg['max_positions']} aksjer · {cfg['cash_pct']} % reserve")
+            show_decisions(snap,rank,markets,cfg['max_risk'],(trades,excluded),details)
     a,b,c,d=st.columns(4)
     a.metric("Tekniske kjøpssignaler",count)
     b.metric("Papirposisjoner",len(trades))
