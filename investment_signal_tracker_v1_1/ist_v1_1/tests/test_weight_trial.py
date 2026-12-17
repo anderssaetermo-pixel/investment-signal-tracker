@@ -1,7 +1,7 @@
 import unittest
 import pandas as pd
 import numpy as np
-from research import replay,RANKED
+from research import replay,RANKED,BUFFER
 from position_weights import MODES
 from weight_trial import compare
 
@@ -24,6 +24,8 @@ class TrialTests(unittest.TestCase):
         for mode in MODES:
             other=replay(self.p,self.p,self.names,25000,dict(self.cfg,weighting=mode),
                         periods=6,step=21,volumes=self.p*1e5,ranked=True)[0]
+            if mode=="risk":
+                np.testing.assert_allclose(other[BUFFER],curve[BUFFER])
             np.testing.assert_allclose(other[RANKED],curve[MODES[mode]])
         self.assertTrue((summary.loc[summary.Strategi.isin(MODES.values()),"Kostnader"]>0).all())
 

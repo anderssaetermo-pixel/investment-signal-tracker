@@ -1,4 +1,12 @@
-# Investment Signal Tracker 5.3
+# Investment Signal Tracker 5.3.4
+
+## Porteføljebygger og vekting
+
+Nytt forslag husker risikogrenser, filtre og utelatelser gjennom sidebytter i samme økt. Gjenopprett standardvalg nullstiller innstillingene. Kjente parallelle noteringer og aksjeklasser i issuer.py regnes som samme selskap i de rangerte forslagene. Listen er manuell og kan være ufullstendig.
+
+På Oslo Børs kan du sammenligne lik fordeling, risikobalansering og risikobalansering med signalstyrke. Hver strategi har separat beholdning og kontantsaldo. En ekstra simulering viser hva det betydde å gi eksisterende kvalifiserte aksjer fem ekstra rangpoeng og hoppe over enkelte små justeringer. Dette kan både øke og redusere kostnadene. Ved tomt utvalg går simuleringen til kontanter mens Juster beholdning ber om manuell vurdering.
+
+Handel skjer tidligst ved neste sluttkurs. Historiske nyheter og prognosefilter inngår ikke. Sammenhengende historikk og dagens selskapsliste gir seleksjonsrisiko. Perioden er valgt av brukeren og bør ikke brukes både til å velge og validere en metode.
 
 ## Prediksjon mot OSEBX
 

@@ -109,6 +109,8 @@ class RetryDate(unittest.TestCase):
         self.assertEqual(out.set_index('Ticker').loc['EQNR.OL','Handling'],'Behold')
         self.assertGreater(cash,2500)
         self.assertAlmostEqual(cash+100*out.Mål.sum()+out.Kostnad.sum(),25000)
+        self.assertAlmostEqual(out.Vekt_før_pct.sum(),29.2)
+        self.assertAlmostEqual(out.Handel_kr.sum(),100*(out.Mål.sum()-73))
         with self.assertRaises(ValueError):
             rebalance_preview(snap,fixture.rank,1000,fixture.cfg,{'EQNR.OL':73},fixture.today)
         snap['quotes'].loc[:,'EQNR.OL']=float('nan')

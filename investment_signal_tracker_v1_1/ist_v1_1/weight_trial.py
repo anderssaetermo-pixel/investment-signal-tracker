@@ -3,7 +3,7 @@ import json
 import pandas as pd
 import streamlit as st
 from position_weights import MODES
-from research import replay,comparable_oslo,HOLD
+from research import replay,comparable_oslo,HOLD,BUFFER
 from tracker import ASSETS
 from issuer import exclusions
 
@@ -42,7 +42,7 @@ def render(snap,capital,cfg,omit):
         if not saved or saved[0]!=key:
             return
         curve,summary,orders,meta=saved[1]
-        selected=[MODES[m] for m in ("equal","risk","tilt")]+[HOLD]
+        selected=[MODES[m] for m in ("equal","risk","tilt")]+[BUFFER,HOLD]
         data=summary.set_index("Strategi").loc[selected].copy()
         data["Årlig svingning"]=curve[selected].pct_change(fill_method=None).std()*252**.5
         st.write(f"**{len(meta['symbols'])} aksjer i utvalget** · {meta['entry']} til {meta['end']} · {len(meta['excluded'])} utelatt")
@@ -50,6 +50,11 @@ def render(snap,capital,cfg,omit):
             st.warning("Simulerte kurser. Tallene kan ikke brukes som historiske markedsresultater.")
         for name,r in data.iterrows():
             st.write(f"**{name}** · {100*r.Totalavkastning:+.2f} % · største fall {100*r['Maksimalt verdifall']:.2f} % · {r.Kostnader:.2f} kr i kostnader")
+        base,buffer=data.loc[MODES["risk"]],data.loc[BUFFER]
+        st.caption("Lavere handelsaktivitet bruker risikobalansering, fem ekstra rangpoeng for kvalifiserte aksjer som allerede eies og kan hoppe over endringer under 3 % av porteføljen. Ved tomt utvalg simuleres salg av alle aksjene.")
+        st.write(f"**Forskjell mot vanlig risikobalansering** · {int(buffer.Handler-base.Handler):+d} handler · "
+                 f"{buffer.Kostnader-base.Kostnader:+.2f} kr i kostnader · "
+                 f"{100*(buffer.Totalavkastning-base.Totalavkastning):+.2f} prosentpoeng i nettoavkastning")
         if meta["index_return"] is not None:
             st.caption(f"OSEBX før kostnader {100*meta['index_return']:+.2f} %")
         else:

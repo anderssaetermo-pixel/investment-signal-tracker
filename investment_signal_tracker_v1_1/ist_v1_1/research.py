@@ -238,7 +238,7 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
     references=STRATEGIES[1:]
     if compare_weights:
         primary=MODES["equal"]
-        variants=(MODES["risk"],MODES["tilt"])
+        variants=(MODES["risk"],MODES["tilt"],BUFFER)
         references=(HOLD,CASH)
     books={name:(float(capital),{}) for name in (primary,*variants,*references)}
     cash_path={name:[] for name in books}
@@ -271,6 +271,10 @@ def replay(prices, quotes, symbols, capital, cfg, periods=12, step=21, progress=
                 variant=MODES[mode]
                 trades=ranked_targets(prices,quotes,symbols,day,row[variant],dict(cfg,weighting=mode),volumes,inputs)["trades"]
                 pending[variant]=dict(zip(trades.Ticker,trades.Antall))
+            held={s:n for s,n in books[BUFFER][1].items() if n>0}
+            trades=ranked_targets(prices,quotes,symbols,day,row[BUFFER],dict(cfg,weighting="risk"),
+                                  volumes,inputs,held=held)["trades"]
+            pending[BUFFER]=suppress_small_trades(dict(zip(trades.Ticker,trades.Antall)),held,px,row[BUFFER],cfg)
             decisions[-1]["Varianter"]={v:pending[v] for v in variants}
         elif ranked:
             held={s:n for s,n in books[BUFFER][1].items() if n>0}

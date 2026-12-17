@@ -180,8 +180,9 @@ def rebalance_preview(snap,rank,capital,cfg,held,today):
         if change<0 and -value<=fee:
             raise ValueError("Et salg er mindre enn kostnaden. Vurder beholdningen manuelt.")
         ending-=value+fee
-        rows.append(dict(Ticker=s,Før=old,Mål=qty,Endring=change,Vekt_pct=round(100*qty*prices[s]/capital,2),
-                         Handling="Øk" if change>0 else "Reduser" if change<0 else "Behold",
+        rows.append(dict(Ticker=s,Før=old,Mål=qty,Endring=change,
+                         Vekt_før_pct=round(100*old*prices[s]/capital,2),Handel_kr=round(value,2),Vekt_pct=round(100*qty*prices[s]/capital,2),
+                         Handling="Kjøp" if not old else "Selg alt" if not qty else "Øk" if change>0 else "Reduser" if change<0 else "Behold",
                          Kostnad=fee,Småhandel_unngått=qty!=raw.get(s,0)))
     if ending+1e-6<capital*cfg['cash_pct']/100:
         raise ValueError("Forslaget dekker ikke kontantreserve og kostnader. Ingen endringer beregnet.")
@@ -206,5 +207,15 @@ def show_rebalance(snap,rank,capital,cfg):
     except ValueError as exc:
         st.info(str(exc))
         return
-    st.dataframe(result,hide_index=True)
+    a,b,c=st.columns(3)
+    a.metric("Foreslåtte handler",int(result.Endring.ne(0).sum()))
+    b.metric("Kostnader",f"{result.Kostnad.sum():,.2f} kr")
+    c.metric("Kontanter etterpå",f"{cash:,.2f} kr")
+    table=result[["Ticker","Handling","Vekt_før_pct","Vekt_pct","Endring","Handel_kr","Før","Mål","Kostnad","Småhandel_unngått"]].rename(
+        columns={"Vekt_før_pct":"Vekt før (%)","Vekt_pct":"Vekt etter (%)","Endring":"Antall +/-",
+                 "Handel_kr":"Handel (kr)","Småhandel_unngått":"Småhandel utelatt"})
+    st.dataframe(table,hide_index=True)
+    st.caption("Vektene er andeler av totalverdien før kostnader. Positivt beløp betyr kjøp, negativt betyr salg.")
+    st.download_button("Last ned endringsforslag",table.to_csv(index=False,sep=";",decimal=",").encode("utf-8-sig"),
+                       "endringsforslag.csv",mime="text/csv")
     st.caption(f"Kontanter etter foreslåtte endringer {cash:,.2f} kr · estimerte kostnader {result.Kostnad.sum():,.2f} kr. Siste sluttkurser er brukt.")
