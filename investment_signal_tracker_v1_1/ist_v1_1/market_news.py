@@ -57,7 +57,7 @@ def fetch_group(provider, query, days, norwegian):
         region = ("no", "NO", "NO:no") if norwegian else ("en-US", "US", "US:en")
         params = dict(q=f"{query} when:{days}d", hl=region[0], gl=region[1], ceid=region[2])
         req = Request("https://news.google.com/rss/search?" + urlencode(params),
-                      headers={"User-Agent": "InvestmentSignalTracker/4.13"})
+                      headers={"User-Agent": "InvestmentSignalTracker/4.13.1"})
         with urlopen(req, timeout=7) as response:
             return parse_rss(response.read(3000001))
     with e.GDELT_LOCK:
@@ -70,8 +70,8 @@ def fetch_group(provider, query, days, norwegian):
     return data["articles"]
 
 
-def discover(requests, days=3, fetch=fetch_group, progress=None):
-    failed = {}
+def discover(requests, days=3, fetch=fetch_group, progress=None, failed=None):
+    failed = {} if failed is None else failed
     for i, (query, norwegian) in enumerate(requests):
         attempts = []
         for provider, limit in (("Google News", 100), ("GDELT", 250)):
@@ -94,24 +94,44 @@ def discover(requests, days=3, fetch=fetch_group, progress=None):
             progress((i+1)/len(requests))
 
 
+def refined(groups, days, fetch, progress):
+    """Split saturated groups once. Retain initial results even if the retry fails."""
+    failed={}
+    queries=[(query_for_group(g),local) for g,local in groups]
+    for i, ((group,local),(items,status)) in enumerate(zip(
+            groups,discover(queries,days,fetch,failed=failed),strict=True)):
+        if status[-1][1]=="Treffgrense" and len(group)>1:
+            mid=len(group)//2
+            for half in (group[:mid],group[mid:]):
+                q=query_for_group(half)
+                more,extra=next(discover([(q,local)],days,fetch,failed=failed))
+                if extra[-1][2] is not None:
+                    yield half,[(items,status[-1][0]),(more,extra[-1][0])],status+extra
+                else:
+                    yield half,[(items,status[-1][0])],status+extra+[status[-1]]
+        else:
+            yield group,[(items,status[-1][0])],status
+        if progress:
+            progress((i+1)/len(groups))
+
+
 def scan(symbols, days=3, progress=None, fetch=fetch_group):
     symbols = list(dict.fromkeys(symbols))
     groups = [(g, local) for local in (True, False)
               for g in batches(s for s in symbols if (e.ASSETS[s][1]=="Oslo Børs")==local)]
-    queries = [(query_for_group(g), local) for g, local in groups]
     results = {}
-    for (group, _), (items, status) in zip(groups, discover(queries, days, fetch, progress), strict=True):
-        provider = status[-1][0]
-        kind = "Publisert" if provider == "Google News" else "Først sett"
+    for group, feeds, status in refined(groups,days,fetch,progress):
         for symbol, _ in group:
             articles = []
-            for item in items:
-                if not isinstance(item, dict) or not e.match_title(item.get("title"), symbol):
-                    continue
-                a = e.article(symbol, item.get("title"), item.get("url"), item.get("domain"),
-                              item.get("seendate"), kind, provider)
-                if a and a.timestamp and a.matched:
-                    articles.append(a)
+            for items,provider in feeds:
+                kind = "Publisert" if provider == "Google News" else "Først sett"
+                for item in items:
+                    if not isinstance(item, dict) or not e.match_title(item.get("title"), symbol):
+                        continue
+                    a = e.article(symbol, item.get("title"), item.get("url"), item.get("domain"),
+                                  item.get("seendate"), kind, provider)
+                    if a and a.timestamp and a.matched:
+                        articles.append(a)
             unique = e.merge_articles([articles], days)
             results[symbol] = dict(articles=unique, status=status, summary=e.summary(unique))
     return results

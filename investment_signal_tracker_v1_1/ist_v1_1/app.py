@@ -212,7 +212,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v4.13  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v4.13.1  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -386,6 +386,9 @@ if tab in ("Markedsoversikt","Oslo Børs"):
                 st.line_chart(index.tail(126).rename("OSEBX"))
             else: st.warning("OSEBX-kurs ikke tilgjengelig. Indeksrelativ styrke skjules.")
         candidate_cards(universe)
+        if not is_demo and universe.Marked.eq("Oslo Børs").any():
+            from news_check import panel
+            panel(universe,snap,limit,include_news and limit>0 and any(s.endswith(".OL") for s in feeds))
         with st.expander("Se bidrag fra nyheter per instrument"):
             focus=st.selectbox("Velg ticker",universe.sort_values("Nyhetspoeng",key=abs,ascending=False).Ticker.tolist(),key="focus_"+tab)
             explain(news_details[focus])

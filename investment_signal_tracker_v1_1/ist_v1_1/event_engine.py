@@ -43,6 +43,9 @@ ALIASES = {
 }
 # Conservative explicit phrases. General sector/geopolitics are context only.
 RULES = [
+    ("Godkjenning", 2, r"\b(receives? fda approval|wins? regulatory approval|får markedsføringstillatelse)\b"),
+    ("Godkjenning", -2, r"\b(fda rejects|regulator rejects|avslag på markedsføringstillatelse)\b"),
+    ("Driftsavvik / hendelse", 1, r"\b(resumes production|restarts production|gjenopptar produksjonen)\b"),
     ("Analytikerendring", 1, r"\b(upgraded to buy|raises? price target|hever kursmålet|oppgraderer til kjøp)\b"),
     ("Analytikerendring", -1, r"\b(downgraded to sell|cuts? price target|senker kursmålet|nedgraderer til salg)\b"),
     ("Utbytte", 1, r"\b(raises? dividend|dividend hike|øker utbyttet|høyere utbytte)\b"),
@@ -98,6 +101,9 @@ def classify(title):
     # Questions, speculative predictions, denial and negation are not verified events.
     if "?" in text or re.search(r"\b(may|could|might|if|would|reportedly|fears?|no|uten|frykter|dersom|unngår|avoids?|rumou?r|denies|no longer|not|kan|mulig|rykte\w*|avviser|ikke)\b",text):
         return "Ubekreftet / kontekst", None, "Uklart"
+    if (re.search(r"\b(buyback|repurchase|tilbakekjøp\w*)\b",text) and
+            re.search(r"\b(status|ongoing|transactions?|weekly|update|progress|completed|completion|tranche|transje|gjennomført|oppdatering|ukentlig|avsluttet|fullført|løpende)\b",text)):
+        return "Pågående tilbakekjøp",0,"Kontekst"
     hits=[(name,n) for name,n,pat in RULES if re.search(pat,text,re.I)]
     if not hits: return "Øvrig omtale",None,"Uklart"
     signs={n>0 for _,n in hits if n}

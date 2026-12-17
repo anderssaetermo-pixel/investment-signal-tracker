@@ -41,6 +41,8 @@ def describe(results):
                f"Kildesvar for {ok}/{len(results)} instrumenter · {hits} med navnetreff · hurtigbuffer 15 min")
     if ok<len(results):
         st.warning(f"{len(results)-ok} instrumenter mangler kildesvar. Ingen direkte nyhetspoeng for disse.")
+    if any(any(t[1]=="Treffgrense" for t in r["status"]) for r in results.values()):
+        st.caption("Store trefflister utløser et ekstra søk i mindre grupper der det er mulig.")
     if any(r["status"][-1][1]=="Treffgrense" for r in results.values()):
         st.caption("Noen grupper nådde kildens treffgrense. Trefflisten kan være ufullstendig.")
     if any(x[2] is None for r in results.values() for x in r.get("channels",[])):
@@ -49,7 +51,7 @@ def describe(results):
 
 def explain(details):
     if details:
-        st.dataframe(pd.DataFrame(details), hide_index=True, column_config={
+        st.dataframe(pd.DataFrame(details), hide_index=True, column_order=["Driver","Poeng","Type","Tittel","Kilde","Lenke","UTC","Bidrag"], column_config={
             "Lenke":st.column_config.LinkColumn("Kildeartikkel",display_text="Åpne"),
             "Bidrag":st.column_config.NumberColumn("Råvekt",format="%.3f")})
     else:
@@ -94,7 +96,10 @@ def wide_view(snapshot):
     frame["Navn"]=frame.Ticker.map(lambda s:ASSETS[s][0])
     frame["Treff"]=frame.Ticker.map(lambda s:len(results[s]["articles"]))
     frame["Kilder"]=frame.Ticker.map(lambda s:" · ".join(f"{p} {status}" for p,status,_ in results[s]["status"]))
-    st.dataframe(frame[["Ticker","Navn","Nyhetsbilde","Nyhetspoeng","Samlet","Utsikt","Treff","Kilder"]]
+    frame["Direkte"]=frame.Ticker.map(lambda s:sum(x["Poeng"] for x in details[s] if x["Type"]=="Direkte"))
+    frame["Indirekte"]=frame.Ticker.map(lambda s:sum(x["Poeng"] for x in details[s] if x["Type"]=="Indirekte"))
+    st.caption(f"{int(frame.Nyhetspoeng.ne(0).sum())} instrumenter får nyhetspoeng. Oppdater kursene for å se samlet utsikt der kurs mangler.")
+    st.dataframe(frame[["Ticker","Navn","Nyhetsbilde","Nyhetspoeng","Samlet","Utsikt","Direkte","Indirekte","Treff","Kilder"]]
                  .sort_values("Nyhetspoeng",key=abs,ascending=False).round(2),hide_index=True)
     method()
     drivers=[s for s in symbols if details.get(s)]

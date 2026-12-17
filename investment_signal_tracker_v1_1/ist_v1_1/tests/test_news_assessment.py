@@ -77,3 +77,40 @@ class NewsAssessmentTests(TestCase):
         for titles in [("Equinor and Mowi beat estimates",),("Equinor may raise guidance",),("Equinor øker utbyttet","Equinor kutter utbyttet")]:
             r=collect(["EQNR.OL"],self.fake(*titles))
             self.assertEqual(impact("EQNR.OL",r["EQNR.OL"],self.now)[0],0)
+
+    def test_refinement(self):
+        def source(provider,q,*args):
+            if ' OR ' in q:
+                return self.fake("Equinor raises guidance")()*100
+            return self.fake("Mowi issues profit warning")() if "Mowi" in q else []
+        r=scan(["EQNR.OL","MOWI.OL"],fetch=source)
+        self.assertEqual([len(v["articles"]) for v in r.values()],[1,1])
+        self.assertEqual(r["MOWI.OL"]["status"][-1][1],"OK")
+
+    def test_status_and_conflicts(self):
+        self.assertEqual(e.classify("Orkla ASA: Status share buyback programme")[1],0)
+        self.assertEqual(e.classify("Equinor tilbakekjøp av egne aksjer fjerde transje")[1],0)
+        self.assertEqual(e.classify("Orkla announces new share buyback")[1],1)
+        r=collect(["EQNR.OL"],self.fake("Equinor raises guidance","Equinor cuts guidance"))
+        self.assertEqual(impact("EQNR.OL",r["EQNR.OL"],self.now)[0],0)
+
+    def test_forward_window(self):
+        from news_check import compare_news,freeze_news
+        import json
+        dates=pd.bdate_range("2026-10-01",periods=10)
+        prices=pd.DataFrame({"OSEBX.OL":100.,"EQNR.OL":range(99,109)},index=dates)
+        rank=pd.DataFrame([dict(Ticker="EQNR.OL",Teknisk=10.,Samlet=14.,Nyhetspoeng=4.)])
+        raw=freeze_news(rank,15,datetime(2026,10,1,11,tzinfo=timezone.utc))
+        now=datetime(2026,10,19,tzinfo=timezone.utc)
+        df,first,last=compare_news(raw,prices,now=now)
+        self.assertEqual(first,dates[1].date())
+        self.assertEqual(last,dates[6].date())
+        self.assertAlmostEqual(df.Avkastning.iloc[0],.05)
+        with self.assertRaises(ValueError):
+            compare_news(raw,prices.iloc[:6],now=now)
+        changed=json.loads(raw)
+        changed["rows"][0]["total"]=60
+        with self.assertRaises(ValueError):
+            compare_news(json.dumps(changed),prices,now=now)
+        prices.loc[dates[3],"EQNR.OL"]=None
+        self.assertTrue(compare_news(raw,prices,now=now)[0].Avkastning.isna().all())

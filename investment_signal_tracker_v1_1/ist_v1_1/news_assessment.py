@@ -91,6 +91,8 @@ def impact(symbol, result, now):
     def add(channel, strength, title, ts, url, source, kind):
         if not ts or not timedelta(0)<=now-ts<=timedelta(hours=72):
             return
+        if channel in ("Oppjustert forventning / resultat","Resultatvarsel / nedjustering"):
+            channel="Resultat / guiding"
         key=(kind,channel,1 if strength>0 else -1)
         # Retain earliest observation for each event type and sign.
         if key in evidence and evidence[key]["UTC"]<=ts.isoformat():
@@ -134,4 +136,8 @@ def assess(rank, results, limit=15, now=None):
     frame["Nyhetspoeng"]=frame.Ticker.map(lambda s:limit*details[s][0])
     frame["Samlet"]=(frame.Teknisk+frame.Nyhetspoeng).clip(-100,100)
     frame["Utsikt"]=frame.Samlet.map(lambda x:"Opp" if x>=10 else "Ned" if x<=-10 else "Uavklart")
+    for s,(_,_,rows) in details.items():
+        divisor=1+sum(abs(row["Bidrag"]) for row in rows)
+        for row in rows:
+            row["Poeng"]=round(limit*row["Bidrag"]/divisor,3)
     return frame,{s:d[2] for s,d in details.items()}

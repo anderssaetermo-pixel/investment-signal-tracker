@@ -1,4 +1,14 @@
-# Investment Signal Tracker 4.12
+# Investment Signal Tracker 4.13.1
+
+## Nyhetsvektet vurdering
+
+Skann valgte markeder med «Vekt inn nyheter» aktivert. Samlet poengsum rangerer kandidatene og vises sammen med trendregelen. Detaljsøk er til kildekontroll. Teoretiske og historiske porteføljer, modellgodkjenning og tekniske signaler bruker fortsatt bare den opprinnelige modellen.
+
+Grunnlaget er 100 × tanh(teknisk score). Nyhetsbidraget er maksimalt 15 poeng som standard, justerbart fra 0 til 25. Direkte overskrifter får ±1 eller ±0,5 og indirekte eksponering ±0,35. Vekten halveres per døgn og utløper ved 72 timer. Første treff per kategori og fortegn brukes, med null ved motstrid innen kategorien. Divisor er 1 pluss summen av absolutte råvekter. Summen av teknisk bidrag og nyheter avgrenses til ±100. Utsikt opp fra +10 og ned fra −10 over fem handelsdager er en hypotese. Grensene er ikke estimert på utfallsdata.
+
+Markedssøk bruker Google News RSS og GDELT ved feil, med 15 minutters mellomlagring og én times øktgyldighet. Ved treffgrensen deles grupper i to én gang. Manglende navnetreff, uklar retning og kildefeil vises separat. Norsk og engelsk ordliste, ufullstendig kildedekning, narrativ tolkning og manuelt valgte råvareeksponeringer begrenser presisjonen. GDELT-tid gjelder observasjon, RSS-tid er rapportert publiseringstid.
+
+Lagre en lokal JSON-fil i markedsoversikten for Oslo Børs. Sammenlign teknisk og samlet rangkorrelasjon med fem dagers fremtidig avkastning etter neste registrerte børsdag. Testen bruker samme utvalg i begge beregninger, uten handelsgebyrer. Den er beskrivende og avhenger av komplett OSEBX-historikk. Behold alle målinger, også de negative. Unngå overlappende perioder og etterjustering av vekten på testdata.
 
 Personlig forskningsapp i Streamlit. Ingen ordre, giring, short eller betalt OpenAI-API. Kursene oppdateres på forespørsel og caches i én time.
 
@@ -79,10 +89,10 @@ Menyen er utilgjengelig for porteføljedata til både Google og Neon er konfigur
 - Lagre endringene. Gå tilbake til appen, velg Min portefølje og test Google-innlogging, opprett portefølje og oppdatering. Aktuelt Google-oppsett og databasen kan ikke testes ende-til-ende uten dine private konfigurasjonsverdier.
 
 ## Nyheter og værradar – v4.3
-- Hent nyheter for opptil tre instrumenter per forespørsel. GDELT DOC og eksisterende uoffisiell Yahoo Finance er kildene; score beregnes bare av tidsstemplet, relevant og entydig klassifisert tittel. GDELTs sett-tid er ikke en verifisert publiseringsdato. Score fra −100 til +100 er en deskriptiv heuristikk (3 dagers halveringstid), ikke en modell for avkastning eller gevinstsannsynlighet. Dubletter fjernes etter tittel/URL, ikke etter underliggende hendelse.
+- Detaljsøk støtter flere instrumenter. GDELT DOC og eksisterende uoffisiell Yahoo Finance er kildene; score beregnes bare av tidsstemplet, relevant og entydig klassifisert tittel. GDELTs sett-tid er ikke en verifisert publiseringsdato. Score fra −100 til +100 er en deskriptiv heuristikk (3 dagers halveringstid), ikke en modell for avkastning eller gevinstsannsynlighet. Dubletter fjernes etter tittel/URL, ikke etter underliggende hendelse.
 - Værradaren viser sju komplette kommende UTC-døgn og et gjennomsnitt av tilsvarende kalenderperioder i de fem foregående årene (minst tre komplette referanseperioder). For hav benyttes seks kommende UTC-døgn, uten historisk marin sesongreferanse. Råvare- og selskapseksponeringer er representative geografiske proxyer, ikke faktiske produksjonssteder, kontrakter eller lokalitetsmålinger.
-- Omfatter korn, kaffe, kakao, sukker, naturgass, olje/offshore, shipping, sjømat og kraftintensiv industri. Årsakssammenhenger og retning på kursen er ikke validerte. Nyheter/vær vises separat i portefølje- og instrumentanalyse, og endrer ikke kjøpssignal, beregnet sannsynlighet eller vekter.
-- Ingen ny API-nøkkel, betalt reservekilde, abonnement eller bakgrunnsoppdatering. Henting er eksplisitt, med cache (nyheter 1 time, værprognose 3 timer, historisk vær 24 timer), moderate forespørsler og synlig kildehelse. Open-Meteo gratis API er for ikke-kommersiell bruk innen leverandørens grenser. Lenker til NewsWeb, EDGAR og NVE er manuelle kilder, ikke automatiske integrasjoner.
+- Omfatter korn, kaffe, kakao, sukker, naturgass, olje/offshore, shipping, sjømat og kraftintensiv industri. Årsakssammenhenger og retning på kursen er ikke validerte. Nyheter påvirker samlet vurdering fra versjon 4.13.
+- Ingen ny API-nøkkel, betalt reservekilde, abonnement eller bakgrunnsoppdatering. Henting er eksplisitt, med cache (detaljsøk 1 time, værprognose 3 timer, historisk vær 24 timer), moderate forespørsler og synlig kildehelse. Open-Meteo gratis API er for ikke-kommersiell bruk innen leverandørens grenser. Lenker til NewsWeb, EDGAR og NVE er manuelle kilder, ikke automatiske integrasjoner.
 
 ## Signal og risiko
 Hovedrangeringen er uendret: 65 % risikojustert 126-dagers momentum, 35 % trendstemmer. Supplerende RSI, relativ styrke, kursbrudd og volum vises separat; de er ikke validerte modellvekter. Lokal referanseindeks kan mangle, er ikke nødvendigvis totalavkastningsmessig identisk med aksjedata og brukes ikke for futures/ETF-er. Relative styrker måles over 63 felles observasjonsperioder, samme lokale valuta.
