@@ -85,3 +85,16 @@ class RankedPaper(unittest.TestCase):
         self.assertTrue(self.proposal()[0].empty)
         self.today+=pd.Timedelta(days=7)
         self.assertTrue(self.proposal()[0].empty)
+
+
+class RetryDate(unittest.TestCase):
+    def test_old_series_replaced_as_a_whole(self):
+        params=[]
+        def download(names,**kw):
+            params.append(kw)
+            last="2026-12-15" if len(params)==1 else "2026-12-16"
+            return pd.DataFrame(len(params),columns=d.FIELDS,index=pd.bdate_range(end=last,periods=300))
+        out=d.fetch(["DNB.OL"],download=download,until=pd.Timestamp("2026-12-17"))
+        self.assertEqual(params[1]["end"],"2026-12-17")
+        self.assertNotIn("period",params[1])
+        self.assertEqual(out["DNB.OL"].Close.min(),2)

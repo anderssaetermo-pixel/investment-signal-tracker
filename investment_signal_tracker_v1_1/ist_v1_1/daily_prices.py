@@ -47,9 +47,11 @@ def fetch(symbols,period="5y",download=None,until=None):
     """Retry only symbols with missing/partial bars once, never splice adjusted vintages."""
     until=cutoff() if until is None else until
     download=download or yf.download
-    def request(batch):
+    def request(batch,retry=False):
+        window=({"start":(until-pd.DateOffset(years=int(period[:-1]))).date().isoformat(),
+                 "end":until.date().isoformat()} if retry else {"period":period})
         try:
-            raw=download(list(batch),period=period,interval="1d",auto_adjust=False,
+            raw=download(list(batch),**window,interval="1d",auto_adjust=False,
                          group_by="ticker",threads=4,progress=False,timeout=15,ignore_tz=True)
         except (OSError,ValueError,RuntimeError,TimeoutError):
             return {}
@@ -60,11 +62,14 @@ def fetch(symbols,period="5y",download=None,until=None):
                 int(pd.notna(recent["Close"])),int(pd.notna(recent["Open"])),
                 frame["Adj Close"].count(),frame["Close"].count())
     result=request(symbols)
+    expected=until-pd.offsets.BDay(1)
     retry=[s for s in symbols if s not in result or
            result[s].iloc[-1][["Open","Close","Adj Close"]].isna().any() or
-           (until-result[s].index[-1]).days>4 or result[s]["Adj Close"].count()<210]
+           result[s].index[-1]<expected or result[s]["Adj Close"].count()<210]
     for i in range(0,len(retry),12):
-        for s,f in request(retry[i:i+12]).items():
+        for s,f in request(retry[i:i+12],retry=True).items():
+            if s in result and result[s]["Adj Close"].count()>=210 and f["Adj Close"].count()<210:
+                continue
             if s not in result or quality(f)>quality(result[s]):
                 result[s]=f
     return result
@@ -121,6 +126,7 @@ def main():
     missing=[s for s in names if s not in frames or frames[s].iloc[-1][["Open","Close","Adj Close"]].isna().any()
              or (cutoff()-frames[s].index[-1]).days>4]
     print(f"{len(names)-len(missing)}/{len(names)} komplette siste kurspar.")
+    print("Siste datoer:",pd.Series([frames[s].index[-1].date() for s in names if s in frames]).value_counts().to_dict())
     if missing:
         print("Mangler eller foreldet:",", ".join(missing))
     if all(s not in frames for s in names):

@@ -194,7 +194,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v4.14  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v4.14.1  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -293,7 +293,12 @@ if tab in ("Markedsoversikt","Oslo Børs","Kjøp og salg","Instrument") and not 
         st.caption("Nyhetsvekting er slått av.")
     method()
 if is_demo: st.error("DEMO: Alle priser, volum og resultater er syntetiske.")
-st.caption(f"Oppdatert {snap['time']} UTC · {len(rank)}/{len(snap['symbols'])} analysert · siste kursdato varierer mellom børser")
+st.caption(f"Skannet {snap['time'][:16].replace('T',' ')} UTC · {len(rank)}/{len(snap['symbols'])} analysert")
+dates=pd.to_datetime(rank.Dato)
+expected=daily.cutoff()-pd.offsets.BDay(1)
+if not is_demo and (dates<expected).any():
+    st.warning(f"{int((dates<expected).sum())} av {len(rank)} analyserte instrumenter mangler kurs fra siste ukedag ({expected.date()}). "
+               "Det kan skyldes børsfri eller forsinkede data. Kontroller kursdatoene før du bruker forslaget.")
 if len(rank)<len(snap["symbols"])*.85:
     st.warning(f"Ufullstendig datadekning ({len(rank)}/{len(snap['symbols'])}). Yahoo kan begrense antall forespørsler. Ikke tolk listen som full markedsskanning; prøv senere eller velg ett mindre utvalg.")
 if symbols!=snap["symbols"]: st.info("Markedsvalget er endret; skann igjen for å bruke det nye utvalget.")
@@ -311,7 +316,7 @@ if tab in ("Markedsoversikt","Oslo Børs","Porteføljebygger","Instrument"):
                            "Status":snap["errors"].get(s,"Ujustert" if s in snap["unadjusted"] else "Mangler åpning" if pd.isna(o) else "OK")})
         pairs=sum(pd.notna(r["Åpning"]) and pd.notna(r["Slutt"]) for r in latest)
         st.caption(f"{pairs}/{len(latest)} med åpnings- og sluttkurs på siste tilgjengelige kursdag. Lokal noteringsenhet. Dagens kurs utelates.")
-        st.dataframe(pd.DataFrame(latest),hide_index=True,column_config={"Endring":st.column_config.NumberColumn(format="percent")})
+        st.dataframe(pd.DataFrame(latest).round({"Åpning":4,"Slutt":4}),hide_index=True,column_config={"Endring":st.column_config.NumberColumn(format="percent")})
         if not is_demo:
             export={s:pd.DataFrame({"Open":opening[s],"Close":close[s],
                        "Adj Close":p[s] if s not in snap["unadjusted"] else np.nan,

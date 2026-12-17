@@ -134,9 +134,11 @@ def show_paper(snap,capital,markets,cfg,rank=None):
     else:
         if ranked:
             st.caption("Prøveforslag basert på poeng, uten dokumentert meravkastning. Vurder på nytt etter fem handelsdager.")
+        dates=trades["Kursdato"].value_counts()
+        st.write("**Kursdato per forslag**  " + " · ".join(f"{day} ({n} stk.)" for day,n in dates.items()))
         table=trades.drop(columns=["Demo","Regel","Tidshorisont"])
         if ranked:
-            cols=["Ticker","Navn","Antall","Referansekurs NOK","Beløp NOK","Vekt","Samlet","Nyhetspoeng"]
+            cols=["Ticker","Navn","Antall","Referansekurs NOK","Beløp NOK","Vekt","Kursdato","Samlet","Nyhetspoeng"]
             table=table[cols+[c for c in table if c not in cols]].round({"Samlet":2,"Teknisk":2,"Nyhetspoeng":2})
         st.dataframe(table,hide_index=True,column_config={"Vekt":st.column_config.NumberColumn(format="percent")})
         if ranked:

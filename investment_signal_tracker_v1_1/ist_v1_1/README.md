@@ -1,4 +1,4 @@
-# Investment Signal Tracker 4.14
+# Investment Signal Tracker 4.14.1
 
 ## Rangert papirforslag
 
