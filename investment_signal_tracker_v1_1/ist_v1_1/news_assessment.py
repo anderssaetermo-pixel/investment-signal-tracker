@@ -16,17 +16,37 @@ CHANNELS = {
     "Laks": (("lakseprisen","lakseprisene","salmon prices"),
              {s:1 for s,a in ASSETS.items() if a[3]=="Sjømat"}),
     "Gass": (("natural gas prices","gassprisen","gassprisene"),
-             {"EQNR.OL":1,"SHEL.L":1,"NG=F":1,"YAR.OL":-1}),
+             {"EQNR.OL":1,"SHEL.L":1,"NG=F":1,"YAR.OL":-1,"VAR.OL":1,"TTE.PA":1,"ENI.MI":1,"WDS.AX":1}),
     "Metaller": (("copper prices","kobberprisen"),
                   dict.fromkeys(("FCX","BHP.AX","RIO.L","RIO.AX","GLEN.L","HG=F"),1)),
     "Gull": (("gold prices","gullprisen"),dict.fromkeys(("NEM","GLD","GC=F"),1)),
     "Kaffe": (("coffee prices","kaffeprisen"),{"KC=F":1,"SBUX":-1,"NESN.SW":-1}),
+    "Aluminium": (("aluminium prices","aluminum prices","aluminiumsprisen","aluminiumsprisene"),
+                    {"NHY.OL":1,"AA":1,"RIO.L":1,"RIO.AX":1}),
+    "Gjødsel": (("fertilizer prices","urea prices","gjødselprisene","gjødselprisen"),
+                {"YAR.OL":1,"CF":1,"MOS":1}),
+    "Tankfrakt": (("crude tanker rates","vlcc rates","tankratene","vlcc-ratene"),{"FRO.OL":1}),
+    "Produkttank": (("product tanker rates","produkttankratene"),{"HAFNI.OL":1}),
+    "Bilfrakt": (("car carrier rates","bilfraktratene"),{"HAUTO.OL":1,"WAWI.OL":1}),
+    "Offshorefartøy": (("offshore vessel rates","psv rates","psv-ratene","offshoreratene"),
+                      {"DOFG.OL":1,"SOFF.OL":1}),
+    "Borerigger": (("drilling rig dayrates","rig dayrates","riggratene"),{"ODL.OL":1}),
+    "Forsvar": (("defence spending","defense spending","forsvarsutgiftene","forsvarsbudsjettene"),
+                {"KOG.OL":1}),
+    "Silisium": (("silicon prices","ferrosilicon prices","silisiumprisen"),{"ELK.OL":1}),
+    "Halvledere": (("semiconductor sales","chip sales","halvledersalget"),
+                  dict.fromkeys(("NVDA","AMD","AVGO","NOD.OL","005930.KS","000660.KS"),1)),
+    "Jernmalm": (("iron ore prices","jernmalmprisen"),
+                 dict.fromkeys(("BHP.AX","RIO.L","RIO.AX","FMG.AX","AAL.L"),1)),
+    "Byggekostnader": (("byggekostnadene","byggekostnader"),{"VEI.OL":-1,"AFG.OL":-1}),
+    "Norsk boligbygging": (("boligbyggingen","boligbygginga"),{"VEI.OL":1,"AFG.OL":1,"MULTI.OL":1}),
 }
-UP = r"(?:rise|rises|rose|jump|jumps|surge|surges|climb|climbs|stiger|øker|hopper|skyter i været)"
-DOWN = r"(?:fall|falls|fell|drop|drops|slump|slumps|slide|slides|faller|synker|stuper)"
-UNCERTAIN = r"\b(may|could|might|would|will|if|forecast\w*|expected|denies|rumou?r\w*|not|never|kan|skal|ventes|dersom|ikke|mulig\w*|avviser|frykter|rykte\w*)\b"
+UP = r"(?:rise|rises|rose|jump|jumps|surge|surges|climb|climbs|stiger|øker|hopper|skyter i været|steg|økte|klatrer|surged|jumped|climbed|increased|increase|increases)"
+DOWN = r"(?:fall|falls|fell|drop|drops|slump|slumps|slide|slides|faller|synker|stuper|falt|sank|dropped|declined|decline|declines)"
+UNCERTAIN = r"\b(no|might|risk|risks|reportedly|predicted|set to|ventet|anslår|usikker|may|could|would|will|if|forecast\w*|expected|denies|rumou?r\w*|not|never|kan|skal|ventes|dersom|ikke|mulig\w*|avviser|frykter|rykte\w*)\b"
 
 
+@lru_cache(maxsize=4096)
 def channel_event(title):
     t=e.folded(title)
     if "?" in t or re.search(UNCERTAIN,t):
@@ -38,11 +58,13 @@ def channel_event(title):
         return None
     if bool(re.search(r'\b'+UP+r'\b',t)) == bool(re.search(r'\b'+DOWN+r'\b',t)):
         return None
+    matches=set()
     for channel,(terms,_) in CHANNELS.items():
         for term in terms:
             m=re.search(r'\b'+re.escape(e.folded(term))+r'\s+('+UP+'|'+DOWN+r')\b',t)
             if m:
-                return channel,1 if re.fullmatch(UP,m[1]) else -1
+                matches.add((channel,1 if re.fullmatch(UP,m[1]) else -1))
+    return next(iter(matches)) if len(matches)==1 else None
 
 
 @lru_cache(maxsize=4096)
@@ -61,8 +83,16 @@ def collect(symbols, fetch=fetch_group, progress=None):
     for local in (True,False):
         terms=[term for names,mapping in CHANNELS.values() if mapping.keys() & set(symbols)
                for term in names if (" " not in term)==local]
-        if terms:
-            requests.append(('('+' OR '.join('"'+t+'"' for t in terms)+')',local))
+        group=[]
+        for term in dict.fromkeys(terms):
+            quoted='"'+term+'"'
+            if group and (len(group)>=8 or len(" OR ".join(group+[quoted]))>213):
+                requests.append(("("+" OR ".join(group)+")",local))
+                group=[]
+            group.append(quoted)
+        if group:
+            requests.append(("("+" OR ".join(group)+")",local))
+    seen=set()
     for items,status in discover(requests,fetch=fetch):
         for r in result.values():
             r["channels"].append(status[-1])
@@ -75,6 +105,10 @@ def collect(symbols, fetch=fetch_group, progress=None):
             stamp=e.parse_time(item.get("seendate"))
             if not event or not stamp or not url:
                 continue
+            key=(event,url,title,stamp)
+            if key in seen:
+                continue
+            seen.add(key)
             channel,d=event
             for s,sign in CHANNELS[channel][1].items():
                 if s in result:

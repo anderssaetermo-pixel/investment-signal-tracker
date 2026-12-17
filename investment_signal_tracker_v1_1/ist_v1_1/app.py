@@ -17,7 +17,7 @@ from tracker import ASSETS,FX,FX_CROSS,RELATED,REGIONS,screen,features,fundament
 from portfolio_builder import build_proposal, evaluate_candidates, HORIZONS, HORIZON_DAYS
 from portfolio_tracking import render_portfolio_page, render_proposal_save
 from assessment_ui import active_news, refresh_news, describe, method, explain
-from news_assessment import assess
+from news_assessment import assess, CHANNELS
 from radar_ui import render_news_page,render_weather_page
 from weather_engine import exposures
 from risk_engine import BENCHMARKS, BENCHMARK_NAMES, benchmark_for, enrich, risk_fundamentals, LABELS
@@ -207,7 +207,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v4.17.1  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v4.18  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -701,6 +701,9 @@ elif tab=="Porteføljebygger":
         st.caption("Forslaget beregnes automatisk. Juster beløp eller grenser for å se nye antall. Nyheter inngår når de er aktive.")
         if not is_demo:
             describe(feeds)
+            if include_news:
+                exposed=set().union(*(set(mapping) for _,mapping in CHANNELS.values())) & set(snap["symbols"])
+                st.caption(f"{len(exposed)} instrumenter har en definert indirekte kobling i {len(CHANNELS)} temaer totalt. Direkte nyhetssøk dekker hele det kjente utvalget. {int(rank.Nyhetspoeng.ne(0).sum())} får nyhetspoeng nå.")
             if include_news and st.button("Oppdater nyheter i forslaget"):
                 refresh_news(snap["symbols"])
                 st.rerun()

@@ -95,7 +95,7 @@ def index_history(prices,symbol,asof,h=5):
             "Slo indeks":float((observed>0).mean()) if len(observed)>=20 else None}
 
 
-def show_decisions(snap,rank,markets,max_risk,proposal=None,details=None):
+def show_decisions(snap,rank,markets,max_risk,proposal=None,details=None,costs=None):
     import streamlit as st
     from signal_ui import read_holdings
     names=[s for s in snap["symbols"] if s in ASSETS and ASSETS[s][1] in markets and ASSETS[s][1]!="Råvarer"]
@@ -137,20 +137,46 @@ def show_decisions(snap,rank,markets,max_risk,proposal=None,details=None):
             st.success("Nytt papirforslag · "+" · ".join(f"{s} × {n}" for s,n in units.items()))
         else:
             st.info("Ingen posisjoner med disse rammene. Se kolonnen «Ny papirportefølje» og utelatte kandidater nedenfor.")
-    options=["Alle","Kjøp","Hold","Selg","Mangler data"]
+    from relative import annotate
+    table,history=annotate(table,snap,costs)
+    backed=table[table.Handling.eq("Kjøp") & table["Mot indeks"].eq("Over")]
+    st.write(f"**{len(backed)} av {len(buys)} kjøpssignaler med historisk støtte mot indeks**")
+    st.caption("Utforskende test. Tilfeldige treff er mulige når mange aksjer og horisonter testes. Indeksfilteret endrer ikke papirforslaget.")
+    if not backed.empty:
+        st.caption(" · ".join(f"{r['Ticker']} ({r['Horisont']}, {r['Estimat (pp)']:+.2f} pp)" for _,r in backed.head(6).iterrows()))
+    st.caption("Horisont er første periode med støtte i historiske tester. Estimatet er forskjell mot indeks i prosentpoeng før kostnader. Uavklart betyr svak eller utilstrekkelig støtte.")
+    if costs:
+        st.caption("Etter kostn. trekker fra anslått kjøp og salg for foreslåtte papirposisjoner ved uendret handelsbeløp. Indeksen er kostnadsfri i sammenligningen.")
+    if details:
+        links=[(s,item) for s in table.Ticker for item in details.get(s,[]) if item.get("Type")=="Indirekte"]
+        groups={}
+        for s,item in links:
+            key=(item["Driver"],item["Tittel"],item["Lenke"])
+            groups.setdefault(key,[]).append(f"{s} {item['Poeng']:+.2f}")
+        with st.expander(f"Markedsnyheter · {len(groups)} saker knyttet til {len(set(s for s,_ in links))} instrumenter"):
+            if groups:
+                st.dataframe(pd.DataFrame([{"Driver":d,"Aksjer og poeng":", ".join(names),"Overskrift":t,"Kilde":url}
+                              for (d,t,url),names in groups.items()]),hide_index=True,
+                              column_config={"Kilde":st.column_config.LinkColumn("Kilde",display_text="Åpne")})
+            else:
+                st.caption("Ingen entydige indirekte treff i siste skanning. Se nyhetsdekning og eventuelle kildefeil.")
+            st.caption("Antatte sammenhenger mellom priser, etterspørsel og selskaper. Sikring, kontrakter og kostnader kan endre effekten.")
+    options=["Alle","Kjøp","Kjøp med indeksstøtte","Hold","Selg","Mangler data"]
     if held:
         options.insert(1,"Min beholdning")
         options.append("Avvent")
     mode=st.radio("Vis indikasjoner",options,horizontal=True,key="decision_filter")
     if mode=="Min beholdning":
         view=table[table.Eier]
+    elif mode=="Kjøp med indeksstøtte":
+        view=backed
     elif mode=="Alle":
         view=table
     else:
         view=table[table.Handling.eq(mode)]
     if not view.empty:
         cols=["Handling"] if held else ["Indikasjon"]
-        cols+=["Navn","Ticker","Ny papirportefølje","Grunn","Poeng","Nyheter","Risiko","Dato"]
+        cols+=["Navn","Ticker","Mot indeks","Horisont","Estimat (pp)","Etter kostn. (pp)","Ny papirportefølje","Grunn","Poeng","Nyheter","Risiko","Dato"]
         if mode=="Alle":
             field="Handling"
             view=view.sort_values(field,key=lambda s:s.map({"Selg":0 if held else 1,"Kjøp":1 if held else 0,"Hold":2,"Avvent":3,"Mangler data":4}),kind="stable")
@@ -163,11 +189,16 @@ def show_decisions(snap,rank,markets,max_risk,proposal=None,details=None):
     else:
         st.info("Ingen treff med dette filteret.")
     with st.expander("Har aksjen slått indeksen etter lignende signaler?"):
-        st.write("Byggeren forutsier ikke meravkastning. Her sammenlignes tidligere perioder med samme tekniske trend mot relevant indeks, uten nyhetsdata, risiko- eller budsjettfiltre.")
+        st.write("Estimatene gjelder lokal valuta og samme tekniske trend, uten historiske nyheter, risikofiltre eller budsjettgrenser. Utbyttebehandling kan variere mellom aksje og indeks.")
         opts=[s for s in (view if not view.empty else table).Ticker if s in rank.Ticker.values and s not in snap["unadjusted"]]
         if opts:
             symbol=st.selectbox("Sammenlign med indeks",opts,format_func=lambda s:f"{ASSETS[s][0]} · {s}")
             row=rank[rank.Ticker.eq(symbol)].iloc[0]
+            if history[symbol]:
+                st.write(f"**{symbol} mot {benchmark_for(symbol)} · 5, 10 og 21 handelsdager**")
+                st.dataframe(pd.DataFrame(history[symbol]).round(2),hide_index=True)
+                st.caption("Fra neste sluttkurs. Hver horisont testes separat uten overlapp. Minst 15 tidligere perioder med samme trend, deretter minst 8 tester med kun ferdige utfall. Median meravkastning vektes med n/(n+15).")
+                st.caption("Støtte krever over 50 % riktig retning og lavere gjennomsnittlig absoluttfeil enn både null og samme modell uten trendfilter. Bedring måles mot den beste av disse. Sprik betyr motsatte retninger. Flere tester og dagens aksjeutvalg gir risiko for tilfeldige funn. Ingen dokumentert optimal holdetid.")
             hist=index_history(snap["prices"],symbol,row.Dato)
             if hist is None:
                 st.info("Ingen sammenlignbar indeks på kursdatoen.")

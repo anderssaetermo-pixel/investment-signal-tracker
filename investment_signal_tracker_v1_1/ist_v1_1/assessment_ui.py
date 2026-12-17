@@ -67,7 +67,7 @@ def method():
                  "Vekten halveres per døgn. Kun første treff per kategori og retning teller. Motstridende retninger i samme kategori nulles ut. "
                  "Nyhetspoeng er poenggrensen ganger summen av råvektene delt på én pluss summen av absoluttverdiene.")
         st.write("Vekter, horisont og grenser er antakelser. Overskrifter kan feiltolkes eller allerede være priset inn. "
-                 "Utsikten er verken avkastningsprosent eller kalibrert sannsynlighet. Historiske tester og porteføljeregler bruker ikke nyheter.")
+                 "Utsikten er verken avkastningsprosent eller kalibrert sannsynlighet. Rangert papirforslag bruker nyhetspoeng. Historiske tester og indeksestimater bruker kun kursdata.")
 
 
 def wide_view(snapshot):
