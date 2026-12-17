@@ -48,6 +48,32 @@ def render_news_page(snapshot=None,initial_symbol=None):
     if demo:
         st.info("Du bruker syntetiske markedsdata. Nyhetsradaren viser bare reelle nyheter når du forlater demomodus.")
         return
+    st.subheader("Markedsskanner · alle instrumenter")
+    from market_news import scan
+    markets=st.multiselect("Markeder i nyhetsskann",sorted({a[1] for a in ASSETS.values()}),default=["Oslo Børs"],key="wide_news_markets")
+    wide_symbols=tuple(s for s,a in ASSETS.items() if a[1] in markets)
+    st.caption(f"{len(wide_symbols)} instrumenter. Grupperte GDELT-søk, siste tre dager. Treffbegrensning kan gi ufullstendig dekning.")
+    if st.button("Skann hele utvalget",disabled=not wide_symbols,key="wide_news_scan",type="primary"):
+        bar=st.progress(0,text="Henter markedsnyheter …")
+        st.session_state.pop("wide_news_result",None)
+        try:
+            result=scan(wide_symbols,progress=bar.progress)
+            st.session_state.wide_news_result=(wide_symbols,result,datetime.now(timezone.utc).isoformat(timespec="minutes"))
+        finally:
+            bar.empty()
+    wide=st.session_state.get("wide_news_result")
+    if wide and wide[0]==wide_symbols:
+        _,result,stamp=wide
+        st.caption(f"Hentet {stamp}")
+        overview=pd.DataFrame([{"Ticker":s,"Navn":ASSETS[s][0],"Marked":ASSETS[s][1],"Score":v["summary"]["score"],"Treff":v["summary"]["articles"],"Retningshendelser":v["summary"]["classified"],"Kildestatus":v["status"][0][1]} for s,v in result.items()])
+        st.dataframe(overview.sort_values(["Retningshendelser","Treff"],ascending=False),hide_index=True,width="stretch")
+        hits=[s for s,v in result.items() if v["articles"]]
+        if hits:
+            selected=st.selectbox("Nyhetstreff for instrument",hits,format_func=format_asset,key="wide_news_detail")
+            st.dataframe(pd.DataFrame([{"Tittel":a.title,"Retning":a.label,"Kilde":a.source,"Først sett UTC":a.timestamp,"Lenke":a.url} for a in result[selected]["articles"]]),hide_index=True,column_config={"Lenke":st.column_config.LinkColumn("Original")})
+        st.caption("Ingen treff betyr ikke ingen nyheter. Score er en uvalidert overskriftsindikator, ikke forventet avkastning.")
+    st.divider()
+    st.subheader("Detaljsøk · enkeltinstrumenter")
     with st.container(border=True):
         a,b=st.columns([2,1])
         selected_group=a.selectbox("Marked",["Oslo Børs","USA","Europa","Asia","Råvarer","ETF","Alle"],index=0,key="news_market")
