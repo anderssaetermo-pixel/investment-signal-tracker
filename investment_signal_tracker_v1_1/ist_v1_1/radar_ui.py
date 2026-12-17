@@ -104,6 +104,28 @@ def render_news_page(snapshot=None,initial_symbol=None):
             st.dataframe(pd.DataFrame(r["status"],columns=["Kilde","Status","Råtreff"]),hide_index=True,width="stretch")
         if rows:
             st.download_button("Eksporter hendelser (CSV)",pd.DataFrame(rows).to_csv(index=False).encode("utf-8-sig"),"nyhetshendelser.csv","text/csv",width="stretch")
+    st.subheader("Geopolitisk radar · Hormuz og olje")
+    st.caption("Søker etter hendelser uten krav om at aksjen nevnes. Overskrifter er ikke bekreftede fakta eller kjøpssignaler.")
+    from macro_events import fetch_hormuz, exposure_rows
+    if st.button("Skann Hormuzstredet",key="macro_hormuz"):
+        st.session_state.pop("macro_hormuz_events",None)
+        try:
+            with st.spinner("Henter globale hendelser …"):
+                st.session_state.macro_hormuz_events=fetch_hormuz()
+        except Exception:
+            st.warning("Hendelseskilden er utilgjengelig.")
+    if "macro_hormuz_events" in st.session_state:
+        events=st.session_state.macro_hormuz_events
+        if events:
+            st.dataframe(pd.DataFrame(events),hide_index=True,column_config={"Lenke":st.column_config.LinkColumn("Original")})
+            rows=exposure_rows(events,snapshot.get("prices") if snapshot else None)
+            if rows:
+                st.dataframe(pd.DataFrame(rows),hide_index=True,column_config={c:st.column_config.NumberColumn(c,format="percent") for c in ("Brent siste dagsendring","Aksje siste dagsendring")})
+                st.caption("Dagsendringer er kun kontekst, ikke hendelsesavkastning. Eksponering er en manuell hypotese; sikring, valuta og forventninger kan endre retningen.")
+            else:
+                st.warning("Motstridende hendelser: ingen retningshypotese.")
+        else:
+            st.info("Ingen kvalifiserte overskrifter. Dette bekrefter ikke at stredet er åpent.")
     with st.container(border=True):
         st.markdown("#### Offisielle selskapsmeldinger")
         c1,c2=st.columns(2)
