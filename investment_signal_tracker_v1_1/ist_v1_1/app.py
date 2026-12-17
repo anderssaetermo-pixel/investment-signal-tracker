@@ -207,7 +207,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v4.17  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v4.17.1  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -691,7 +691,8 @@ elif tab=="Vær og lag":
     st.caption("Én valgt geografisk proxy er ikke produksjonsvektet og dekker ikke avlingsfaser eller sikringsavtaler. Værmodulen påvirker derfor ikke kjøp/salg før historiske prognoser og produksjonsdata er validert.")
 elif tab=="Porteføljebygger":
     st.subheader("Porteføljebygger")
-    from paper_builder import explain, show_paper
+    from paper_builder import explain
+    from paper_ui import show_paper
     signal_area=st.container()
     mode=st.radio("Metode",["Rangert papirforslag","Trend · papirportefølje (Oslo)","Modell med usikkerhetsfilter"],horizontal=True)
     ranked_mode=mode.startswith("Rangert")
