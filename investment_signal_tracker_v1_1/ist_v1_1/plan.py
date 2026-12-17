@@ -14,7 +14,9 @@ def evaluate(f,fee_pp):
     return f["ret"]*100-fee_pp,f["excess"]*100-fee_pp
 
 
-def propose(snap,rank,capital,markets,cfg,today,estimates,h,strict=False,omit=()):
+def propose(snap,rank,capital,markets,cfg,today,estimates,h,strict=False,omit=(),margin_pp=0.):
+    if not 0<=margin_pp<=5:
+        raise ValueError("Velg en sikkerhetsmargin fra 0 til 5 prosentpoeng.")
     omit=exclusions(omit)
     pool=rank[rank.Marked.isin(markets)&rank.Ticker.isin(ASSETS)&rank.Signal.eq("Kjøpskandidat")].copy()
     selection=dict(cfg,weighting="equal")
@@ -33,6 +35,8 @@ def propose(snap,rank,capital,markets,cfg,today,estimates,h,strict=False,omit=()
                 blocked[symbol]="Estimat dekker ikke kostnadene"
             elif edge<=0:
                 blocked[symbol]="Ingen estimert meravkastning etter kostnader"
+            elif not (net>margin_pp and edge>margin_pp):
+                blocked[symbol]="Under eller lik sikkerhetsmarginen"
     trades,excluded,cash,count,budget=initial
     if blocked:
         eligible=pool[~pool.Ticker.isin(blocked)]
@@ -42,7 +46,7 @@ def propose(snap,rank,capital,markets,cfg,today,estimates,h,strict=False,omit=()
     def passes(symbol,fee_pp):
         f=estimates.get(symbol,{}).get("windows",{}).get(h)
         net,edge=evaluate(f,fee_pp)
-        return net is not None and net>0 and edge>0
+        return net is not None and net>margin_pp and edge>margin_pp
     trades,cash=size(snap["prices"],trades,capital,cfg,budget,passes if strict else None)
     rows=[]
     for row in trades.to_dict("records"):

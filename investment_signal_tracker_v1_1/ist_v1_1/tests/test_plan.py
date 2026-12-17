@@ -35,6 +35,13 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(self.build(strict=True)['cash'],10000)
         self.assertIsNone(self.build()['rows'][0]['edge'])
 
+    def test_safety_margin(self):
+        self.assertEqual(self.build(strict=True,margin_pp=1)["trades"].Ticker.tolist(),["EQNR.OL"])
+        self.assertFalse(self.build(strict=True,margin_pp=3)["rows"])
+        self.assertEqual(len(self.build(strict=False,margin_pp=3)["rows"]),2)
+        with self.assertRaises(ValueError):
+            self.build(strict=True,margin_pp=-1)
+
     def test_caps_and_stale(self):
         self.cfg['cash_pct']=100
         self.assertEqual(self.build()['rows'],[])

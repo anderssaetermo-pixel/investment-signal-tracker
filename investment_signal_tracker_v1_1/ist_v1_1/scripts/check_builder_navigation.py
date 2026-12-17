@@ -13,6 +13,7 @@ click("Prøv med syntetiske testdata")
 click("Porteføljebygger")
 a.toggle(key="plan5_strict").set_value(True)
 a.checkbox(key="plan5_corr").check().run()
+a.slider(key="plan5_margin").set_value(.25)
 a.slider(key="plan5_limit").set_value(.65)
 a.multiselect(key="plan5_omit").select("DNB.OL").run()
 check()
@@ -20,6 +21,7 @@ click('Signaler')
 click('Porteføljebygger')
 assert a.toggle(key="plan5_strict").value
 assert a.slider(key="plan5_limit").value==.65
+assert a.slider(key="plan5_margin").value==.25
 assert a.multiselect(key="plan5_omit").value==['DNB.OL']
 click("Gjenopprett standardvalg")
 assert not a.toggle(key="plan5_strict").value

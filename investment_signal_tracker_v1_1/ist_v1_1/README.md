@@ -1,4 +1,4 @@
-# Investment Signal Tracker 5.3.4
+# Investment Signal Tracker 5.3.5
 
 ## Porteføljebygger og vekting
 

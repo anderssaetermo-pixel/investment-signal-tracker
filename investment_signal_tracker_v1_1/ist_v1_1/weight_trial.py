@@ -59,8 +59,14 @@ def render(snap,capital,cfg,omit):
             st.caption(f"OSEBX før kostnader {100*meta['index_return']:+.2f} %")
         else:
             st.caption("Mangler OSEBX ved første handel eller siste kursdato.")
-        st.line_chart(curve[selected],height=240)
-        pct=["Totalavkastning","Maksimalt verdifall","Årlig svingning","Snitt kontanter","Første halvdel","Siste halvdel"]
+        data["Kostnader / startbeløp"]=data.Kostnader/capital
+        data["Mot kjøp og hold"]=data.Totalavkastning-data.loc[HOLD,"Totalavkastning"]
+        lines=selected.copy()
+        if "OSEBX (brutto)" in curve:
+            lines.append("OSEBX (brutto)")
+        st.line_chart(curve[lines],height=240)
+        st.caption("Mot kjøp og hold viser differansen i avkastning. Kostnader som andel av startbeløpet er allerede trukket fra i resultatet.")
+        pct=["Totalavkastning","Mot kjøp og hold","Kostnader / startbeløp","Maksimalt verdifall","Årlig svingning","Snitt kontanter","Første halvdel","Siste halvdel"]
         st.dataframe(data[pct+["Handler","Kostnader","Sharpe mot kontanter"]].round(4),
                      column_config={c:st.column_config.NumberColumn(format="percent") for c in pct})
         st.caption("Hele aksjer og handler ved neste sluttkurs. Utbytte er anslått fra justerte kurser. Budsjettene utvikler seg ulikt, slik at også antall kjøp kan avvike. Kjøp og hold bruker hele utvalget. Dagens selskaper med sammenhengende historikk kan gi et skjevt resultat.")

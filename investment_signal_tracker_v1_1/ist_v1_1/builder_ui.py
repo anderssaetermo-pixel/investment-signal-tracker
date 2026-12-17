@@ -117,10 +117,14 @@ def render(snap,rank,details,adjust,open_page,choose):
     mode=st.selectbox("Fordeling av pengene",list(MODES),index=list(MODES).index(prev.get("mode","risk")),
                       format_func=MODES.get,key="plan5_weight",
                       help="Risikobalansert søker likt risikobidrag fra hver aksje. Risiko og signalstyrke gir sterkere signaler noe mer vekt. Lik fordeling gir samme kjøpsramme per plass.")
+    margin=prev.get("margin",0.)
     strict=False
     if not adjust:
         strict=st.toggle("Vis bare aksjer med positiv nettoavkastning og meravkastning i prognosen",value=prev.get("strict",False),key="plan5_strict",
                          help="Bare kandidater med begge estimater over null får plass. Svakt testede gruppeanslag kan inngå. Dette kan gi få eller ingen aksjer.")
+        if strict:
+            margin=st.slider("Sikkerhetsmargin i prosentpoeng",0.,5.,margin,.25,key="plan5_margin",
+                             help="Krever at både forventet nettoavkastning og meravkastning overstiger marginen. Dette er et valgt krav, ikke en statistisk feilmargin.")
     with st.expander("Tilpass kostnader, reserve og utvalg"):
         a,b,c=st.columns(3)
         fee=a.number_input("Minstekurtasje i kr",0.,10000.,prev.get("fee",29.),step=1.,key="plan5_fee")
@@ -151,7 +155,7 @@ def render(snap,rank,details,adjust,open_page,choose):
                                      reserve=reserve,cap=cap,sectors=sectors,corr=corr,
                                      limit=limit if corr else prev.get("limit",.80),
                                      strict=prev.get("strict",False) if adjust else strict,
-                                     omit=omit,markets=selection)
+                                     omit=omit,markets=selection,margin=margin)
     cfg=dict(weighting=mode,max_positions=n,cash_pct=reserve,max_risk=risk,commission=fee,commission_bps=round(rate*100,5),
              spread_bps=round(spread*100,5),sectors_limit=sectors,max_position_pct=cap)
     if limit is not None:
@@ -165,7 +169,7 @@ def render(snap,rank,details,adjust,open_page,choose):
     if "_outlook501" not in snap:
         snap["_outlook501"]=forecasts(snap["prices"],snap["symbols"],snap["unadjusted"])
     try:
-        plan=propose(snap,rank,capital,markets,cfg,pd.Timestamp.now(tz="UTC").date(),snap["_outlook501"],h,strict,omit)
+        plan=propose(snap,rank,capital,markets,cfg,pd.Timestamp.now(tz="UTC").date(),snap["_outlook501"],h,strict,omit,margin)
     except ValueError as error:
         st.warning(str(error))
         return
@@ -216,6 +220,8 @@ def render(snap,rank,details,adjust,open_page,choose):
         with st.expander("Lagre eller last ned forslaget"):
             export=plan["trades"].copy()
             export["Prognose handelsdager"]=h
+            export["Prognosefilter"]=strict
+            export["Sikkerhetsmargin (pp)"]=margin if strict else None
             export["Estimat netto (%)"]=[r["net"] for r in rows]
             export["Mot indeks netto (pp)"]=[r["edge"] for r in rows]
             st.download_button("Last ned CSV",export.to_csv(index=False).encode("utf-8-sig"),"papirforslag.csv")
@@ -240,7 +246,7 @@ def render(snap,rank,details,adjust,open_page,choose):
     with st.expander("Slik velges aksjene"):
         st.write(f"{plan['count']} tekniske kjøpskandidater. Grunnramme {fmt(plan['budget'],2)} kr per plass før vekting, {reserve} % reserve, maks {cap} % per aksje og {cfg['sectors_limit']} kjøp per sektor.")
         st.write("Krever minst 10 samlede poeng, justerte kurser, risiko innenfor grensen og median dagsomsetning på minst 1 mill. kr. Aksjene sorteres etter tekniske poeng og eventuelle nyhetspoeng. Estimatkravet er valgfritt.")
-        st.caption("Prognoser beregnes som på Signaler. Mot indeks vises i prosentpoeng mot lokal indeks uten gebyrer. Kostnadsanslaget for salg bruker samme beløp som kjøpet. Faktisk kurs og valutakurs kan avvike. Flere aksjeklasser kan tilhøre samme selskap.")
+        st.caption("Prognoser beregnes som på Signaler. Mot indeks vises i prosentpoeng mot lokal indeks uten gebyrer. Kostnadsanslaget for salg bruker samme beløp som kjøpet. Faktisk kurs og valutakurs kan avvike. Kun én posisjon per kjent gruppe av aksjeklasser og parallelle noteringer. Koblingene er manuelle og kan være ufullstendige.")
         if rows:
             selected=st.selectbox("Undersøk et selskap",[r["Ticker"] for r in rows],format_func=lambda s:ASSETS[s][0])
             st.button("Åpne selskapsanalyse",on_click=choose,args=(selected,))
