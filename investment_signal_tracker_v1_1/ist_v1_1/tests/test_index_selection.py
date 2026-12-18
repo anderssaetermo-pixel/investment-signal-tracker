@@ -44,3 +44,15 @@ class LongTests(unittest.TestCase):
         self.assertEqual(a["log"].names.iloc[2],b["log"].names.iloc[2])
         c=run(snap,126,{},asof=t)
         self.assertEqual(", ".join(c["live"].query("picked").Ticker),a["log"].names.iloc[2])
+
+    def test_endpoints(self):
+        p=self.snap["prices"].copy()
+        start=p.index[-505]
+        p.loc[p.index[-303],INDEX]=np.nan
+        mid=run(dict(self.snap,prices=p),252,{})
+        self.assertIn(start,mid["log"].entry.tolist())
+        p.loc[start,INDEX]=np.nan
+        bad=run(dict(self.snap,prices=p),252,{})
+        self.assertNotIn(start,bad["log"].entry.tolist())
+        self.assertTrue(bad["missing"])
+        self.assertFalse(bad["passed"])

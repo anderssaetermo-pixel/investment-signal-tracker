@@ -52,7 +52,8 @@ def render(snap):
     st.caption(f"{d.entry.min():%d.%m.%Y} – {d.exit.max():%d.%m.%Y} · {invested} perioder med aksjevalg · {n-invested} med kun indeks · {result['missing']} utelatt etter oppvarming. Hver periode måles separat.")
     st.write(f"Snitt per periode · indeks med aksjevalg **{d.combined.mean():+.2%}** · kun OSEBX **{d.index_return.mean():+.2%}**")
     if invested<12:
-        st.caption("Kravet er minst 12 separate perioder med aktive valg. Ti års kurshistorikk er for kort til å oppfylle dette på ett års horisont.")
+        st.caption("Kravet er minst 12 separate perioder med aktive valg."+
+                   (" Ti års historikk er for kort til dette på ett års horisont." if h==252 else ""))
     if not stale or snap["demo"]:
         st.markdown(f"#### Kandidater til vurdering · {result['date']:%d.%m.%Y}")
         share=result["share"]
@@ -73,6 +74,9 @@ def render(snap):
         with st.expander("Se hele rangeringen"):
             show(live)
     with st.expander("Kontroller hvert aksjevalg og resultat"):
+        if result["skipped"]:
+            st.caption("Utelatte perioder etter oppvarming")
+            st.dataframe(pd.DataFrame(result["skipped"],columns=["Signal","Årsak"]),hide_index=True)
         log=d[["day","entry","exit","names","combined","index_return","delta"]].copy()
         log.columns=["Signal","Kjøp","Slutt","Aksjer","Kombinert","OSEBX","Forskjell"]
         st.dataframe(log,hide_index=True,column_config={s:st.column_config.NumberColumn(format="percent") for s in log.columns[-3:]})
@@ -80,6 +84,7 @@ def render(snap):
     with st.expander("Krav og begrensninger"):
         st.write("Hver test starter ved neste sluttkurs. Treningen bruker minst 24 månedlige startdatoer med avsluttede utfall. Treningsperiodene kan overlappe. Testperiodene overlapper ikke. Ingen fasit brukes til å erstatte valgte aksjer med manglende utfall.")
         st.write("Kontrollen krever minst 12 perioder med aksjevalg, ingen utelatte testperioder og positiv nedre grense både for gjennomsnittlig meravkastning og forbedring i Brier-feil mot historisk grunnrate. Grensene er omtrentlige 95 % blokkbootstrapintervaller med tre perioder per blokk. Flere forsøk og endrede innstillinger kan gi tilfeldige treff.")
+        st.caption("Kjøpskurs og sluttkurs må finnes. Opptil to manglende mellomkurser tillates uten utfylling. Kalenderhull over sju dager forkastes.")
         st.caption(f"Datadekning · {int(d.missing.sum())} manglende enkeltutfall i brukte perioder. Dagens selskapsliste kan overvurdere historiske resultater. Avnoterte selskaper kan mangle.")
         st.write("Aksjene rangeres etter modellens sannsynlighet for å slå indeks. Krever median dagsomsetning på minst én million kroner og plass til minst én aksje på signaldagen. Sektorgrense, maksvekt og utelatelser fra Nytt forslag brukes. Øvrige signalfiltre, risikogrense, nyheter og kontantreserve inngår ikke.")
         st.write("Faste beløp, brøkdeler av aksjer og lik vekt per plass. Kjøp og salg beregnes ved samme beløp hver periode. Indeksdelen er en teoretisk referanse uten gebyrer. Skatt, fondskostnader og ASK-tilgang er ikke vurdert.")

@@ -60,6 +60,8 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
     liquid=((q*v).rolling(20,min_periods=15).median()>=1e6)&q.gt(0)&q.le(amount)
     known=np.isfinite(X).all(axis=2)&liquid.to_numpy()
     arr=panel.to_numpy()
+    # Holding-period returns need observed endpoints, not daily marks. Reject
+    # more than two missing sessions even when both endpoints exist.
     bad=(~np.isfinite(arr)).cumsum(axis=0)
     gaps=panel.index.to_series().diff().dt.days.gt(7).cumsum().to_numpy()
     stop=len(df)-1
@@ -67,11 +69,12 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
     training={}
     def outcome(t):
         end=t+h+1
-        if gaps[end]!=gaps[t] or bad[end,-1]!=bad[t,-1]:
+        usable=(bad[end]-bad[t]<=2)&np.isfinite(arr[t+1])&np.isfinite(arr[end])
+        if gaps[end]!=gaps[t] or not usable[-1]:
             return np.full(len(names),np.nan),np.nan
         with np.errstate(invalid="ignore",divide="ignore"):
             ret=arr[end]/arr[t+1]-1
-        return np.where(bad[end,:-1]==bad[t,:-1],ret[:-1]-cost,np.nan),ret[-1]
+        return np.where(usable[:-1],ret[:-1]-cost,np.nan),ret[-1]
     def sample(i):
         if i not in training:
             y,index=outcome(i)
@@ -80,7 +83,7 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
             training[i]=(X[i,ok],np.column_stack([y[ok],y[ok]-index]),np.full(n,1/n)) if n>=9 else None
         return training[i]
     tests=[]
-    missing=0
+    skipped=[]
     live=None
     for t in folds:
         # Monthly training starts can overlap. All exits must be known by t.
@@ -89,7 +92,7 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
             continue
         mask=known[t]
         if mask.sum()<9:
-            missing+=1
+            skipped.append((panel.index[t],"Færre enn ni kvalifiserte aksjer på signaldato"))
             continue
         a,y,w=(np.concatenate(part) for part in zip(*(sample(i) for i in ids)))
         forecast=fit(a,y,w,X[t,mask])
@@ -107,7 +110,10 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
         selected=np.isin(names,picks)
         complete=mask&np.isfinite(net)
         if not np.isfinite(idx) or complete.sum()<9 or not np.isfinite(net[selected]).all():
-            missing+=1
+            reason=("Mangelfull indeksserie eller kalender" if not np.isfinite(idx) else
+                    "Mangler utfall for valgt aksje" if not np.isfinite(net[selected]).all() else
+                    "Færre enn ni målbare utfall")
+            skipped.append((panel.index[t],reason))
             continue
         actual=(net[complete]>idx).astype(float)
         pred=forecast[complete[mask],1]
@@ -118,6 +124,7 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
             gain=float(np.mean((base-actual)**2-(pred-actual)**2)),missing=int(mask.sum()-complete.sum())))
     if live is None or not tests:
         raise ValueError("For lite sammenhengende historikk eller for få omsettelige aksjer. Prøv ti års data eller høyere beløp per plass.")
+    missing=len(skipped)
     log=pd.DataFrame(tests)
-    return dict(live=live,log=log,date=panel.index[-1],missing=missing,cost=cost,amount=amount,
+    return dict(live=live,log=log,skipped=skipped,date=panel.index[-1],missing=missing,cost=cost,amount=amount,
                 share=share,passed=evidence(log,missing) and not snap["demo"])
