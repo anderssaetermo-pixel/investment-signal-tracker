@@ -11,6 +11,7 @@ def click(label):
  check()
 click("Prøv med syntetiske testdata")
 click("Porteføljebygger")
+a.session_state["market_snapshot"]["_long55"]=("old",{"legacy":True})
 a.segmented_control(key="plan_path").set_value("Langsiktig").run()
 check()
 for horizon in (252,126,63):

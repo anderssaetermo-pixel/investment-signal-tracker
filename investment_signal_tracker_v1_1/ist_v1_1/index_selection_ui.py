@@ -3,6 +3,7 @@ import json
 import pandas as pd
 import streamlit as st
 from index_selection import run,MONTHS
+from predictive import gain_ci
 from tracker import ASSETS
 
 
@@ -17,7 +18,7 @@ def render(snap):
     st.caption(f"Testbeløp {cfg.get('capital',25000):,.0f} kr · kurtasje minst {cfg.get('fee',29):.2f} kr eller {cfg.get('rate',0):.3f} % · spread {cfg.get('spread',.15):.3f} %. Endres i Nytt forslag.")
     if snap["demo"]:
         st.warning("Syntetiske kurser. Ingen konklusjon om faktisk lønnsomhet.")
-    key=json.dumps([h,active,slots,cfg],sort_keys=True,default=str)
+    key=json.dumps(["5.5.2",h,active,slots,cfg],sort_keys=True,default=str)
     cached=snap.get("_long55")
     if not cached or cached[0]!=key:
         with st.spinner("Tester aksjevalgene mot OSEBX på senere kursdata …"):
@@ -51,6 +52,14 @@ def render(snap):
     st.write(f"**{int(d.combined.gt(0).sum())} av {n} perioder i pluss** · {int(d.wins.sum())} av {count} aksjevalg slo indeks etter kostnader.")
     st.caption(f"{d.entry.min():%d.%m.%Y} – {d.exit.max():%d.%m.%Y} · {invested} perioder med aksjevalg · {n-invested} med kun indeks · {result['missing']} utelatt etter oppvarming. Hver periode måles separat.")
     st.write(f"Snitt per periode · indeks med aksjevalg **{d.combined.mean():+.2%}** · kun OSEBX **{d.index_return.mean():+.2%}**")
+    if result["missing"]:
+        st.caption(f"Kontrollen stopper fordi {result['missing']} perioder mangler. Se årsakene under «Kontroller hvert aksjevalg og resultat».")
+    if n>=12:
+        low,high=gain_ci(d.delta)
+        bl,bh=gain_ci(d.gain)
+        st.caption(f"Omtrentlig 95 % intervall · meravkastning [{low*100:+.2f}, {high*100:+.2f}] pp · forbedring i Brier-feil [{bl:+.4f}, {bh:+.4f}].")
+        if low<=0 or bl<=0:
+            st.caption("Begge intervallene må ligge helt over null for at modellen skal ha støtte for både utvalget og sannsynlighetene.")
     if invested<12:
         st.caption("Kravet er minst 12 separate perioder med aktive valg."+
                    (" Ti års historikk er for kort til dette på ett års horisont." if h==252 else ""))

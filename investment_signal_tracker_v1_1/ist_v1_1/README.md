@@ -1,4 +1,4 @@
-# Investment Signal Tracker 5.5.1
+# Investment Signal Tracker 5.5.2
 
 ## Langsiktig sammenligning mot OSEBX
 
