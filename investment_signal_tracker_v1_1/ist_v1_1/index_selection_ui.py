@@ -11,6 +11,11 @@ def render(snap):
     cfg=st.session_state.get("plan5_saved",{})
     st.subheader("Er aksjevalgene bedre enn indeks?")
     st.caption("Oslo Børs · OSEBX før fondskostnader · en egen test av langsiktige aksjevalg")
+    prices=snap["prices"]
+    if "OSEBX.OL" in prices:
+        idx=prices["OSEBX.OL"].dropna()
+        if len(idx):
+            st.caption(f"OSEBX · {idx.index[0]:%d.%m.%Y} – {idx.index[-1]:%d.%m.%Y} · {len(idx):,} kurser. Velg opptil 30 år i Skannerinnstillinger og trykk Oppdater kurser.")
     a,b,c=st.columns(3)
     h=a.selectbox("Horisont",list(MONTHS),index=2,format_func=lambda n:f"{MONTHS[n]} måneder",key="long_h")
     active=b.slider("Maks i enkeltaksjer (%)",5,100,30,5,key="long_share")
@@ -18,7 +23,7 @@ def render(snap):
     st.caption(f"Testbeløp {cfg.get('capital',25000):,.0f} kr · kurtasje minst {cfg.get('fee',29):.2f} kr eller {cfg.get('rate',0):.3f} % · spread {cfg.get('spread',.15):.3f} %. Endres i Nytt forslag.")
     if snap["demo"]:
         st.warning("Syntetiske kurser. Ingen konklusjon om faktisk lønnsomhet.")
-    key=json.dumps(["5.5.2",h,active,slots,cfg],sort_keys=True,default=str)
+    key=json.dumps(["5.6.0",h,active,slots,cfg],sort_keys=True,default=str)
     cached=snap.get("_long55")
     if not cached or cached[0]!=key:
         with st.spinner("Tester aksjevalgene mot OSEBX på senere kursdata …"):

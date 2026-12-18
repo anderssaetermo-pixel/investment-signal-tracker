@@ -7,3 +7,4 @@ altair>=5.5,<7
 psycopg[binary]>=3.3,<4
 certifi>=2024.7.4
 scipy>=1.11,<2
+pyarrow>=18,<28

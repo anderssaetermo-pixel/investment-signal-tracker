@@ -49,7 +49,7 @@ def fetch(symbols,period="5y",download=None,until=None):
     download=download or yf.download
     def request(batch,retry=False):
         window=({"start":(until-pd.DateOffset(years=int(period[:-1]))).date().isoformat(),
-                 "end":until.date().isoformat()} if retry else {"period":period})
+                 "end":until.date().isoformat()} if retry or int(period[:-1])>10 else {"period":period})
         try:
             raw=download(list(batch),**window,interval="1d",auto_adjust=False,
                          group_by="ticker",threads=4,progress=False,timeout=15,ignore_tz=True)
@@ -61,7 +61,9 @@ def fetch(symbols,period="5y",download=None,until=None):
         return (frame.index[-1],int(pd.notna(recent["Adj Close"])),
                 int(pd.notna(recent["Close"])),int(pd.notna(recent["Open"])),
                 frame["Adj Close"].count(),frame["Close"].count())
-    result=request(symbols)
+    result={}
+    for i in range(0,len(symbols),50):
+        result.update(request(symbols[i:i+50]))
     expected=until-pd.offsets.BDay(1)
     retry=[s for s in symbols if s not in result or
            result[s].iloc[-1][["Open","Close","Adj Close"]].isna().any() or
@@ -93,26 +95,14 @@ def to_csv(frames):
 
 def read_csv(data,symbols,until=None):
     until=cutoff() if until is None else until
-    if len(data)>50_000_000:
-        raise ValueError("CSV er større enn 50 MB.")
-    frame=pd.read_csv(io.BytesIO(data),dtype={"Ticker":str},nrows=500001)
-    if len(frame)>500000 or list(frame)!=["Ticker","Date",*FIELDS]:
-        raise ValueError("Bruk en uendret dagskursfil fra appen eller daily_prices.py.")
-    frame=frame[frame.Ticker.isin(symbols)].copy()
-    frame.Date=pd.to_datetime(frame.Date,format="%Y-%m-%d",errors="coerce")
-    if (frame.empty or frame.Date.isna().any() or (frame.Date>=until).any()
-            or frame.duplicated(["Ticker","Date"]).any()):
-        raise ValueError("Kontroller markedsvalg, datoer og duplikater.")
-    result={}
-    for s,f in frame.groupby("Ticker",sort=False):
-        result.update(normalize(f.set_index("Date"),[s],until))
-    return result
+    from price_archive import read
+    return read(data,symbols,until)
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--market",default="Oslo Børs",choices=sorted({v[1] for v in ASSETS.values()}))
-    parser.add_argument("--period",default="5y",choices=["2y","5y","10y"])
+    parser.add_argument("--period",default="5y",choices=["2y","5y","10y","20y","30y"])
     parser.add_argument("--output",type=Path,default=Path("daily_prices.csv"))
     args=parser.parse_args()
     from risk_engine import benchmark_for
@@ -140,7 +130,8 @@ def main():
                frames[s]["Adj Close"].count()<.95*f["Adj Close"].count() for s,f in previous.items()):
             raise SystemExit("Ny historikk er kortere eller eldre. Forrige fil beholdt.")
     with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
-        tmp.write(to_csv(frames))
+        from price_archive import parquet
+        tmp.write(parquet(frames) if path.suffix.lower()==".parquet" else to_csv(frames))
     os.replace(tmp.name,path)
 
 

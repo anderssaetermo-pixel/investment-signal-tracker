@@ -67,6 +67,18 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
     stop=len(df)-1
     folds=list(reversed(range(stop-h-1,251,-h)))+[stop]
     training={}
+    def index_issue(t):
+        end=t+h+1
+        span=panel.index[t:end+1]
+        faults=[]
+        if gaps[end]!=gaps[t]:
+            faults.extend("Kalenderhull før "+str(x.date()) for x in span[1:][np.diff(gaps[t:end+1])>0])
+        holes=b.loc[span[1:]]
+        dates=holes.index[holes.isna()]
+        if len(dates)>2 or span[1] in dates or span[-1] in dates:
+            faults.append("OSEBX mangler "+", ".join(str(d.date()) for d in dates[:8]))
+        return " · ".join(faults)
+
     def outcome(t):
         end=t+h+1
         usable=(bad[end]-bad[t]<=2)&np.isfinite(arr[t+1])&np.isfinite(arr[end])
@@ -110,7 +122,7 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
         selected=np.isin(names,picks)
         complete=mask&np.isfinite(net)
         if not np.isfinite(idx) or complete.sum()<9 or not np.isfinite(net[selected]).all():
-            reason=("Mangelfull indeksserie eller kalender" if not np.isfinite(idx) else
+            reason=(index_issue(t) if not np.isfinite(idx) else
                     "Mangler utfall for valgt aksje" if not np.isfinite(net[selected]).all() else
                     "Færre enn ni målbare utfall")
             skipped.append((panel.index[t],reason))

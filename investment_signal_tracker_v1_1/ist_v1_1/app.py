@@ -208,8 +208,8 @@ with st.sidebar:
     groups=st.multiselect("Markeder",MARKETS,default=["Oslo Børs"],key="market_groups")
     scope=st.selectbox("Oslo-utvalg",["Hurtigvalg · 48","Hele Oslo","Hovedmarkedet",EXPAND,GROWTH],disabled=MAIN not in groups,key="scope5")
     with st.expander("Skannerinnstillinger"):
-        period=st.selectbox("Kurshistorikk",["2y","5y","10y"],index=2,help="Velg 10 år for 63-dagersfilteret. 2 år er kun til teknisk analyse.")
-        archive=st.file_uploader("Valgfri dagskursfil (CSV)",type=["csv"],help="Brukes ved neste skann i stedet for netthenting. Fjern filen for å hente kurser på nytt.")
+        period=st.selectbox("Kurshistorikk",["2y","5y","10y","20y","30y"],index=2,help="Lengre serier brukes der kilden har dekning. Filimport bruker alle datoer i filen.")
+        archive=st.file_uploader("Valgfri dagskursfil (CSV eller Parquet)",type=["csv","parquet"],help="Brukes ved neste skann i stedet for netthenting. Fjern filen for å hente kurser på nytt.")
         custom=st.text_input("Ekstra symboler (maks 10)",placeholder="F.eks. OR.PA, MAERSK-B.CO")
     extra=list(dict.fromkeys(x.strip().upper() for x in custom.split(",") if x.strip() and len(x.strip())<=20 and all(c.isalnum() or c in ".-^=" for c in x.strip())))[:10]
     def selected(sym,a):
@@ -224,7 +224,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v5.5.2  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v5.6.0  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -281,7 +281,7 @@ if refresh or demo:
                 ranked,errors=screen(p,symbols)
                 if ranked.empty: raise ValueError("Ingen instrumenter hadde nok fersk historikk.")
                 ranked,risk=enrich(p,volumes,ranked,quoted)
-                st.session_state.market_snapshot={"prices":p,"cache_info":cache_info,"opening":opening,"source":"Demo" if demo else "CSV" if archive is not None else "Yahoo Finance","volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
+                st.session_state.market_snapshot={"prices":p,"cache_info":cache_info,"opening":opening,"source":"Demo" if demo else ("Parquet" if archive.name.lower().endswith(".parquet") else "CSV") if archive is not None else "Yahoo Finance","volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
                 st.session_state.signal_refresh_failed=False
                 if include_news and not demo:
                     refresh_news(symbols)
@@ -365,7 +365,11 @@ if tab in ("Markedsoversikt","Oslo Børs","Instrument"):
             export={s:pd.DataFrame({"Open":opening[s],"Close":close[s],
                        "Adj Close":p[s] if s not in snap["unadjusted"] else np.nan,
                        "Volume":snap["volumes"][s]}).dropna(subset=["Close","Adj Close"],how="all") for s in close}
-            st.download_button("Last ned dagskurser (CSV)",daily.to_csv(export),"daily_prices.csv","text/csv")
+            from price_archive import parquet
+            if st.button("Klargjør komprimert historikk"):
+                st.download_button("Last ned Parquet",parquet(export),"daily_prices.parquet","application/octet-stream")
+            if sum(map(len,export.values()))<300000 or st.button("Klargjør stor CSV"):
+                st.download_button("Last ned dagskurser (CSV)",daily.to_csv(export),"daily_prices.csv","text/csv")
             st.caption("Filen kan åpnes under Skannerinnstillinger. Ved import brukes kun filens historikk. Nyheter hentes separat.")
 if tab=="Signaler":
     if st.session_state.get("signal_refresh_failed") or snap["symbols"]!=symbols:
