@@ -224,7 +224,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v5.4.1  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v5.5.0  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -728,11 +728,15 @@ elif tab=="Vær og lag":
     st.caption("Én valgt geografisk proxy er ikke produksjonsvektet og dekker ikke avlingsfaser eller sikringsavtaler. Værmodulen påvirker derfor ikke kjøp/salg før historiske prognoser og produksjonsdata er validert.")
 elif tab=="Porteføljebygger":
     st.title("Porteføljebygger")
-    path=st.segmented_control("Hva vil du gjøre?",["Nytt forslag","Juster beholdning","Prediksjon","Avansert"],default="Nytt forslag",key="plan_path",label_visibility="collapsed")
+    path=st.segmented_control("Hva vil du gjøre?",["Nytt forslag","Langsiktig","Juster beholdning","Prediksjon","Avansert"],default="Nytt forslag",key="plan_path",label_visibility="collapsed")
     if path!="Avansert":
         if st.session_state.get("signal_refresh_failed",False) or snap["symbols"]!=symbols:
             st.warning("Markedsvalget er endret eller kursene kunne ikke oppdateres.")
             st.button("Oppdater og bygg på nytt",on_click=lambda:st.session_state.update(scan_requested=True))
+            st.stop()
+        if path=="Langsiktig":
+            from index_selection_ui import render as render_index
+            render_index(snap)
             st.stop()
         if path=="Prediksjon":
             from predictive_ui import panel

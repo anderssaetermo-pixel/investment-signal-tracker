@@ -1,4 +1,10 @@
-# Investment Signal Tracker 5.4.1
+# Investment Signal Tracker 5.5.0
+
+## Langsiktig sammenligning mot OSEBX
+
+Porteføljebygger → Langsiktig viser egne modeller for 63, 126 og 252 handelsdager. De bruker prisbaserte forklaringsvariabler og trener på nettoavkastning relativt til OSEBX. For hver dato rangeres aksjene før periodens avkastning måles. Ledige plasser følger indeks. Standardeksempelet har tre plasser på ti prosent hver. Sannsynlighet over 50 prosent og positiv predikert meravkastning kreves samtidig. Verdiene er modellanslag og kan være feilkalibrerte.
+
+Kontrollen krever positiv nedre intervallgrense for både meravkastning og reduksjon i Brier-feil, samt minst 12 perioder med aktive valg. Det er en intern forsiktighetsregel. Årsmodellen får for få perioder med ti års historikk. Testen tar utgangspunkt i dagens utvalg, og er følsom for utelatte selskaper, modellvalg og gjentatte tester. Resultatene er separate perioder med fast nominelt beløp uten skatt eller forvaltningskostnader. De er ikke en sammenhengende simulering av en faktisk fondskonto.
 
 ## Kostnader og lønnsomhet
 
