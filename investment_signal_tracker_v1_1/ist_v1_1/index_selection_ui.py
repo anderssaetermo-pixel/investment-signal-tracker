@@ -21,6 +21,21 @@ def render(snap):
         idx=prices["OSEBX.OL"].dropna()
         if len(idx):
             st.caption(f"OSEBX · {idx.index[0]:%d.%m.%Y} – {idx.index[-1]:%d.%m.%Y} · {len(idx):,} kurser. Velg opptil 30 år i Skannerinnstillinger og trykk Oppdater kurser.")
+    with st.expander("Datadekning og manglende kursdager"):
+        if st.button("Vis dekningsrapport"):
+            snap["_coverage56"]=True
+        if snap.get("_coverage56"):
+            from oslo_history import coverage
+            series,holes=coverage(snap)
+            if not series.empty:
+                internal=holes[holes.Dekning=="Innenfor indeksserien"]
+                st.write(f"**{len(series)} instrumenter** · {int(series['Justerte kurser'].gt(0).sum())} med justert historikk · {len(internal)} mulige hull innenfor OSEBX-serien")
+                st.caption("En mulig mangeldag har minst én Oslo-kurs og mangler OSEBX. Noteringspauser, særskilte handelsdager og kildefeil kan gi avvik. Aksjehull telles fra første til siste tilgjengelige kurs.")
+                st.dataframe(series,hide_index=True)
+                st.download_button("Last ned dekning per selskap",series.to_csv(index=False,sep=";").encode("utf-8-sig"),"dekning.csv")
+                if not holes.empty:
+                    st.dataframe(internal,hide_index=True)
+                    st.download_button("Last ned manglende indeksdager",holes.to_csv(index=False,sep=";").encode("utf-8-sig"),"indeksdager.csv")
     a,b,c=st.columns(3)
     h=a.selectbox("Horisont",list(MONTHS),index=2,format_func=lambda n:f"{MONTHS[n]} måneder",key="long_h")
     active=b.slider("Maks i enkeltaksjer (%)",5,100,30,5,key="long_share")
@@ -67,7 +82,7 @@ def render(snap):
     st.write(f"Snitt per periode · indeks med aksjevalg **{d.combined.mean():+.2%}** · kun OSEBX **{d.index_return.mean():+.2%}**")
     extra=result["extra"]
     if not extra.empty:
-        with st.expander(f"Kontroll med observerte kjøps- og sluttkurser · {len(extra)} ekstra perioder"):
+        with st.expander(f"Kontroll med observerte kjøps- og sluttkurser · {len(extra)} ekstra "+("periode" if len(extra)==1 else "perioder")):
             combined=pd.concat([d,extra],ignore_index=True)
             st.write(f"**{int(combined.delta.gt(0).sum())} av {len(combined)} slo indeks** · snitt {100*combined.delta.mean():+.2f} pp mot OSEBX.")
             st.caption("Samme valg og trening. Kun kravet om mellomliggende indekskurser er fjernet i denne kontrollen. Ingen kurser er fylt inn. Resultatet endrer ikke hovedtesten.")

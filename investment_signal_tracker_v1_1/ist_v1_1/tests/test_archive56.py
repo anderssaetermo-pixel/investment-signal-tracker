@@ -60,3 +60,11 @@ class Archive(unittest.TestCase):
         self.assertTrue(out["OSEBX.OL"]["Open"].isna().sum()==2)
         with self.assertRaises(ValueError):
             supplement({"OSEBX.OL":f},extra*1.1)
+
+    def test_coverage(self):
+        from oslo_history import coverage
+        p=pd.DataFrame({"OSEBX.OL":[None,1,None,2,3],"DNB.OL":[1,1,1,None,1]},index=pd.bdate_range("2020-01-01",periods=5))
+        rows,holes=coverage(dict(symbols=["DNB.OL","EQNR.OL"],prices=p,volumes=p,unadjusted=[]))
+        self.assertEqual(holes.Dekning.tolist(),["Utenfor indeksserien","Innenfor indeksserien"])
+        self.assertEqual(rows.at[0,"Mangler på indeksdager"],1)
+        self.assertEqual(rows.at[1,"Status"],"Ingen serie")

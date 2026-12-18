@@ -108,3 +108,30 @@ def membership(data):
         if m["terminal"] and m["terminal"][0]<max(b for a,b in m["periods"]):
             raise ValueError("Avnotering før siste medlemsdato.")
     return members
+
+
+def coverage(snap):
+    """Register missing index observations against observed Oslo equity sessions."""
+    from tracker import ASSETS
+    p=snap["prices"]
+    names=sorted(snap.get("members") or [s for s in snap["symbols"] if s in ASSETS and ASSETS[s][1]=="Oslo Børs"])
+    active=p.reindex(columns=names).notna().sum(axis=1)
+    idx=p.reindex(columns=[SYMBOL])[SYMBOL].dropna()
+    days=idx.index
+    observations=active[active.gt(0)&~active.index.isin(days)]
+    holes=pd.DataFrame({"Dato":observations.index.strftime("%Y-%m-%d"),"Aksjer med kurs":observations.values,
+        "Dekning":["Innenfor indeksserien" if len(days) and days[0]<d<days[-1] else "Utenfor indeksserien" for d in observations.index]})
+    rows=[]
+    for s in names:
+        adjusted=s not in snap["unadjusted"]
+        prices=p[s].dropna() if adjusted and s in p else pd.Series(dtype=float)
+        a,z=prices.first_valid_index(),prices.last_valid_index()
+        ref=days[(days>=a)&(days<=z)] if a is not None else days[:0]
+        rows.append({"Ticker":s,"Fra":str(a.date()) if a is not None else "",
+            "Til":str(z.date()) if z is not None else "","Justerte kurser":len(prices),
+            "Mangler på indeksdager":len(ref.difference(prices.index)) if len(ref) else None,
+            "Dager med volum":int(snap["volumes"][s].gt(0).sum()) if s in snap["volumes"] else 0,
+            "Status":("Kun ujustert" if not adjusted else "Ingen serie" if a is None else
+                      "Historisk medlem" if s not in snap["symbols"] else
+                      "Uten aktuell vurdering" if s in snap.get("errors",{}) else "Tilgjengelig")})
+    return pd.DataFrame(rows),holes

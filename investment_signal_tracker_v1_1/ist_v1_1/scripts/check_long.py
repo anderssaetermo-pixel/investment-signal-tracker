@@ -19,3 +19,5 @@ for horizon in (252,126,63):
  check()
  print(horizon,[m.value for m in a.metric], [i.value for i in a.info][:2])
  assert any(m.label=="Slo indeks" for m in a.metric)
+click("Vis dekningsrapport")
+assert any("mulige hull" in x.value for x in a.markdown)
