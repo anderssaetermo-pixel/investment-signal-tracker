@@ -90,6 +90,14 @@ def display(plan,h,news):
     <div class="foot">Velg en rad for begrunnelse og risiko. Estimatene gjelder {WINDOWS[h]} etter kjøp og salg ved uendret valuta. Grått felt viser kontanter og gebyrer.</div></div>"""
 
 
+# Nordic equity rates in NOK and percent per order. Spread is independent.
+PRESETS={"Nordnet Mini":(29.,.15),"Nordnet Normal":(79.,.049),"Simuler null kurtasje":(0.,0.)}
+
+
+def apply_rates(label):
+    st.session_state.plan5_fee,st.session_state.plan5_rate=PRESETS[label]
+
+
 def reset():
     for key in list(st.session_state):
         if key.startswith("plan5_"):
@@ -126,11 +134,16 @@ def render(snap,rank,details,adjust,open_page,choose):
             margin=st.slider("Sikkerhetsmargin i prosentpoeng",0.,5.,margin,.25,key="plan5_margin",
                              help="Krever at både forventet nettoavkastning og meravkastning overstiger marginen. Dette er et valgt krav, ikke en statistisk feilmargin.")
     with st.expander("Tilpass kostnader, reserve og utvalg"):
+        st.caption("Nordnet ASK har vanlig aksjekurtasje. Velg en sats for Oslo eller oppgi egne priser. Knappene endrer bare beregningen. [Prisliste](https://www.nordnet.no/kundeservice/prisliste)")
+        for col,label in zip(st.columns(3),PRESETS):
+            col.button(label,on_click=apply_rates,args=(label,),key="plan5_preset_"+label)
         a,b,c=st.columns(3)
         fee=a.number_input("Minstekurtasje i kr",0.,10000.,prev.get("fee",29.),step=1.,key="plan5_fee")
         rate=b.number_input("Kurtasje i %",0.,10.,prev.get("rate",0.),step=.01,format="%.3f",key="plan5_rate")
         spread=c.number_input("Spread og valuta i %",0.,10.,prev.get("spread",.15),step=.01,format="%.3f",key="plan5_spread")
-        st.caption("Per handel brukes høyeste av minste- og prosentkurtasje, pluss spread og valuta. Standardverdiene er eksempler.")
+        st.caption("Per handel brukes høyeste av minste- og prosentkurtasje, pluss spread og valuta. Sjekk din kurtasjeklasse. ASK-tilgang for den enkelte aksjen er ikke kontrollert.")
+        if not fee and not rate:
+            st.info("Scenario uten kurtasje. Spread og valuta beregnes fortsatt med satsen over.")
         a,b,c=st.columns(3)
         reserve=a.slider("Kontantreserve i %",0,100,prev.get("reserve",10),key="plan5_reserve")
         cap=b.slider("Maks per aksje i %",5,100,prev.get("cap",30),key="plan5_cap")
@@ -160,6 +173,8 @@ def render(snap,rank,details,adjust,open_page,choose):
              spread_bps=round(spread*100,5),sectors_limit=sectors,max_position_pct=cap)
     if limit is not None:
         cfg["correlation_limit"]=limit
+    if set(markets)-{"Oslo Børs"}:
+        st.caption("Samme satser brukes for alle valgte markeder. Kurtasje og valuta kan avvike utenfor Oslo.")
     if adjust:
         show_rebalance(snap,rank,capital,cfg)
         return
@@ -178,6 +193,7 @@ def render(snap,rank,details,adjust,open_page,choose):
     excluded=plan["excluded"]
     st.session_state.ranked_settings=cfg
     st.session_state.ranked_capital=capital
+    st.caption(f"Kurtasje per handel · minst {fmt(fee,2)} kr eller {fmt(rate,3)} % · spread og valuta {fmt(spread,3)} %")
     if rows:
         info=diagnostics(rows)
         st.subheader(f"Forslag · {len(rows)} av {n} plasser")

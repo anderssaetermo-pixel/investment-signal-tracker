@@ -28,3 +28,9 @@ assert not a.toggle(key="plan5_strict").value
 assert not a.checkbox(key="plan5_corr").value
 assert not a.multiselect(key="plan5_omit").value
 print("PASS")
+for label,fee,rate in [("Nordnet Normal",79.,.049),("Nordnet Mini",29.,.15),("Simuler null kurtasje",0.,0.)]:
+ click(label)
+ assert a.number_input(key="plan5_fee").value==fee
+ assert a.number_input(key="plan5_rate").value==rate
+ assert a.number_input(key="plan5_spread").value==.15
+print('Rates OK')
