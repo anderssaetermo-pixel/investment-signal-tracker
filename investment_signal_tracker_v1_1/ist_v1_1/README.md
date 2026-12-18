@@ -1,4 +1,10 @@
-# Investment Signal Tracker 5.3.5
+# Investment Signal Tracker 5.4.1
+
+## Kostnader og lønnsomhet
+
+Under Nytt forslag kan du fylle inn kurtasje for Oslo fra [Nordnet](https://www.nordnet.no/kundeservice/prisliste) eller bruke egne verdier. Mini og Normal er eksempler kontrollert 18.12.2026. Null kurtasje er et separat scenario. Spread kommer i tillegg. Beregningene tar ikke stilling til skatt eller hvilke papirer som er godkjent på ASK.
+
+For fem års historisk sammenligning velger du ti års historikk, 20 perioder og 63 handelsdager mellom justeringer. Hver strategi har én sammenhengende simulering. Avkastning måles i separate intervaller på 21, 63 eller 252 handelsdager fra slutten. Ufullstendige perioder i starten droppes fra periodetabellen. Treffandeler fra disse intervallene er beskrivende. De gir ingen sikker sannsynlighet for fremtidig gevinst.
 
 ## Porteføljebygger og vekting
 
@@ -10,9 +16,9 @@ Handel skjer tidligst ved neste sluttkurs. Historiske nyheter og prognosefilter 
 
 ## Prediksjon mot OSEBX
 
-Under Porteføljebygger → Prediksjon estimerer to regulariserte logistiske modeller oppgang og meravkastning over 21 handelsdager. Ridge-regresjon estimerer størrelsen på meravkastningen. Treningsdata er historiske, justerte sluttkurser i Oslo-utvalget. Resultatene ligger i økten og påvirker ikke porteføljevalget.
+Under Porteføljebygger → Prediksjon estimerer tre regulariserte logistiske modeller oppgang, positiv avkastning etter kostnader og meravkastning over 21 handelsdager. Ridge-regresjon estimerer størrelsen på meravkastningen. Treningsdata er historiske, justerte sluttkurser i Oslo-utvalget. Resultatene ligger i økten og påvirker ikke porteføljevalget.
 
-Testdatoene ligger 21 handelsdager fra hverandre. Observasjonene går fra neste sluttkurs til sluttkurs 21 handelsdager senere. Treningen bruker bare utfall som er kjent på beslutningsdatoen. Vektene summerer til én per dato. Standardisering utføres på nytt i hver treningsperiode. Referansen fra Signaler beregnes på tilsvarende historisk skjæringsdato. Sammenligningen omfatter bare observasjoner med tilgjengelige utfall og referanse. Seleksjon av selskaper som finnes i dag og filtrering av kurshopp gir risiko for skjevhet. Resultatene er før transaksjonskostnader.
+Testdatoene ligger 21 handelsdager fra hverandre. Observasjonene går fra neste sluttkurs til sluttkurs 21 handelsdager senere. Treningen bruker bare utfall som er kjent på beslutningsdatoen. Vektene summerer til én per dato. Standardisering utføres på nytt i hver treningsperiode. Referansen fra Signaler beregnes på tilsvarende historisk skjæringsdato. Sammenligningen omfatter bare observasjoner med tilgjengelige utfall og referanse. Seleksjon av selskaper som finnes i dag og filtrering av kurshopp gir risiko for skjevhet. Kun nettogevinst inkluderer en kostnadsgrense. Den bruker to handler til samme nominelle beløp per plass, med gjeldende satser gjennom hele historikken. Endelig vekting og avrunding til hele aksjer kan gi andre kostnader.
 
 ## Porteføljebygger
 

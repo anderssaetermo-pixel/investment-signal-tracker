@@ -23,9 +23,11 @@ def compare(snap,capital,cfg,periods,step,omit,progress=None):
 def render(snap,capital,cfg,omit):
     with st.expander("Test de tre vektingene på historiske Oslo-kurser"):
         st.caption("Samme signalregler og kostnader for alle tre. Nyheter og prognosefilter er utelatt. Kontanter får ingen rente. Ingen salg ved sluttdato.")
+        st.caption(f"Startbeløp {capital:,.0f} kr · kurtasje {cfg['commission_bps']/100:.3f} % (minst {cfg['commission']:.2f} kr) · spread {cfg['spread_bps']/100:.3f} % per handel")
         a,b=st.columns(2)
-        periods=a.selectbox("Antall perioder",[6,12,24,36],index=1,key="wt_count")
+        periods=a.selectbox("Antall perioder",[6,12,20,24,36,60],index=1,key="wt_count")
         step=b.selectbox("Handelsdager mellom justeringer",[5,21,63],index=1,key="wt_step")
+        st.caption(f"Omtrent {periods*step/252:.1f} år. Velg 20 perioder à 63 dager for fem år med kvartalsvis handel. Krever mer enn seks års kursdata.")
         settings={k:v for k,v in cfg.items() if k!="weighting"}
         key=json.dumps([capital,settings,periods,step,sorted(omit)],sort_keys=True)
         if st.button("Sammenlign vektingene",key="wt_start"):
@@ -65,8 +67,15 @@ def render(snap,capital,cfg,omit):
         if "OSEBX (brutto)" in curve:
             lines.append("OSEBX (brutto)")
         st.line_chart(curve[lines],height=240)
+        from profit_windows import render as show_windows
+        show_windows(curve[lines],HOLD)
+        st.markdown("#### Avkastning og kostnader for hele testen")
+        if len(curve)>252:
+            data["Årlig vekst"]=(curve[selected].iloc[-1]/curve[selected].iloc[0])**(252/(len(curve)-1))-1
         st.caption("Mot kjøp og hold viser differansen i avkastning. Kostnader som andel av startbeløpet er allerede trukket fra i resultatet.")
         pct=["Totalavkastning","Mot kjøp og hold","Kostnader / startbeløp","Maksimalt verdifall","Årlig svingning","Snitt kontanter","Første halvdel","Siste halvdel"]
+        if "Årlig vekst" in data:
+            pct.insert(1,"Årlig vekst")
         st.dataframe(data[pct+["Handler","Kostnader","Sharpe mot kontanter"]].round(4),
                      column_config={c:st.column_config.NumberColumn(format="percent") for c in pct})
         st.caption("Hele aksjer og handler ved neste sluttkurs. Utbytte er anslått fra justerte kurser. Budsjettene utvikler seg ulikt, slik at også antall kjøp kan avvike. Kjøp og hold bruker hele utvalget. Dagens selskaper med sammenhengende historikk kan gi et skjevt resultat.")
