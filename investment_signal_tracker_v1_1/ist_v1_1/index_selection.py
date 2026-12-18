@@ -43,7 +43,10 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
         raise ValueError("Øk beløpet per plass for å dekke handelskostnadene.")
     omit=exclusions(settings.get("omit",[]))|set(snap["unadjusted"])
     raw=snap["prices"].sort_index()
-    names=sorted({s for s in snap["symbols"] if s in raw and s in ASSETS and ASSETS[s][1]=="Oslo Børs"}-omit)
+    members=snap.get("members")
+    if members and (set(members)-set(raw) or set(members)&set(snap["unadjusted"])):
+        raise ValueError("Medlemsfilen inneholder selskaper uten justerte kursserier. Ta med historiske aksjer i dagskursfilen.")
+    names=sorted((set(members) if members else {s for s in snap["symbols"] if s in raw and s in ASSETS and ASSETS[s][1]=="Oslo Børs"})-omit)
     if len(names)<9 or INDEX not in raw or INDEX in omit:
         raise ValueError("Krever justert OSEBX og minst ni Oslo-aksjer.")
     if asof is not None:
@@ -59,6 +62,18 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
     v=snap["volumes"].reindex_like(df)
     liquid=((q*v).rolling(20,min_periods=15).median()>=1e6)&q.gt(0)&q.le(amount)
     known=np.isfinite(X).all(axis=2)&liquid.to_numpy()
+    terminal=[]
+    if members:
+        for j,name in enumerate(names):
+            meta=members[name]
+            eligible=np.zeros(len(df),dtype=bool)
+            for a,z in meta["periods"]:
+                eligible|=(df.index>=a)&(df.index<=z)
+            known[:,j]&=eligible
+            if meta["terminal"]:
+                day,value=meta["terminal"]
+                terminal.append((j,day,value))
+                known[:,j]&=df.index<day
     arr=panel.to_numpy()
     # Holding-period returns need observed endpoints, not daily marks. Reject
     # more than two missing sessions even when both endpoints exist.
@@ -79,13 +94,20 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
             faults.append("OSEBX mangler "+", ".join(str(d.date()) for d in dates[:8]))
         return " · ".join(faults)
 
-    def outcome(t):
+    def outcome(t,endpoints=False):
         end=t+h+1
         usable=(bad[end]-bad[t]<=2)&np.isfinite(arr[t+1])&np.isfinite(arr[end])
+        if endpoints:
+            usable[-1]=np.isfinite(arr[t+1,-1]) and np.isfinite(arr[end,-1])
         if gaps[end]!=gaps[t] or not usable[-1]:
             return np.full(len(names),np.nan),np.nan
         with np.errstate(invalid="ignore",divide="ignore"):
             ret=arr[end]/arr[t+1]-1
+        # Only a documented payout can replace a missing terminal price.
+        for j,day,value in terminal:
+            if panel.index[t+1]<day<=panel.index[end] and np.isfinite(arr[t+1,j]):
+                ret[j]=value/arr[t+1,j]-1
+                usable[j]=True
         return np.where(usable[:-1],ret[:-1]-cost,np.nan),ret[-1]
     def sample(i):
         if i not in training:
@@ -96,6 +118,7 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
         return training[i]
     tests=[]
     skipped=[]
+    extra=[]
     live=None
     for t in folds:
         # Monthly training starts can overlap. All exits must be known by t.
@@ -110,7 +133,7 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
         forecast=fit(a,y,w,X[t,mask])
         base=np.average(y[:,1]>0,weights=w)
         symbols=np.array(names)[mask]
-        ranks=pd.DataFrame(dict(Ticker=symbols,sector=[ASSETS[s][3] for s in symbols],
+        ranks=pd.DataFrame(dict(Ticker=symbols,sector=[members[s]["sector"] if members else ASSETS[s][3] for s in symbols],
                                 up=forecast[:,0],beat=forecast[:,1],edge=forecast[:,2]))
         ranks=ranks.sort_values(["beat","edge","Ticker"],ascending=[False,False,True])
         picks=choose(ranks,slots,settings.get("sectors",2))
@@ -125,6 +148,12 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
             reason=(index_issue(t) if not np.isfinite(idx) else
                     "Mangler utfall for valgt aksje" if not np.isfinite(net[selected]).all() else
                     "Færre enn ni målbare utfall")
+            if not np.isfinite(idx):
+                alt,ref=outcome(t,endpoints=True)
+                if np.isfinite(ref) and np.isfinite(alt[selected]).all():
+                    diff=share*(alt[selected]-ref).sum()
+                    extra.append(dict(day=panel.index[t],entry=panel.index[t+1],exit=panel.index[t+h+1],
+                        names=", ".join(picks),index_return=ref,combined=ref+diff,delta=diff))
             skipped.append((panel.index[t],reason))
             continue
         actual=(net[complete]>idx).astype(float)
@@ -138,5 +167,5 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
         raise ValueError("For lite sammenhengende historikk eller for få omsettelige aksjer. Prøv ti års data eller høyere beløp per plass.")
     missing=len(skipped)
     log=pd.DataFrame(tests)
-    return dict(live=live,log=log,skipped=skipped,date=panel.index[-1],missing=missing,cost=cost,amount=amount,
+    return dict(live=live,log=log,extra=pd.DataFrame(extra),skipped=skipped,date=panel.index[-1],missing=missing,cost=cost,amount=amount,
                 share=share,passed=evidence(log,missing) and not snap["demo"])

@@ -218,11 +218,12 @@ with st.sidebar:
     groups=st.multiselect("Markeder",MARKETS,default=["Oslo Børs"],key="market_groups")
     scope=st.selectbox("Oslo-utvalg",["Hurtigvalg · 48","Hele Oslo","Hovedmarkedet",EXPAND,GROWTH],disabled=MAIN not in groups,key="scope5")
     with st.expander("Skannerinnstillinger"):
-        period=st.selectbox("Kurshistorikk",["2y","5y","10y","20y","30y"],index=2,help="Lengre serier brukes der kilden har dekning. Filimport bruker alle datoer i filen.")
+        period=st.selectbox("Kurshistorikk",["2y","5y","10y","20y","30y"],index=4,help="Lengre serier brukes der kilden har dekning. Filimport bruker alle datoer i filen.")
         archive=st.file_uploader("Valgfri dagskursfil (CSV eller Parquet)",type=["csv","parquet"],help="Brukes ved neste skann i stedet for netthenting. Fjern filen for å hente kurser på nytt.")
         from oslo_history import URL
         index_upload=st.file_uploader("Suppler OSEBX GR (CSV)",type=["csv"],help="Velg dag/måned/år og opprinnelige indeksnivåer. Kun manglende kurser legges til i økten.")
         st.caption(f"[Hent OSEBX GR fra Euronext]({URL}) · Bruk dag/måned/år og minst 20 felles dager.")
+        member_upload=st.file_uploader("Historiske Oslo-medlemmer (CSV)",type=["csv"],help="Kun Langsiktig. Krever dagskursfil. Ticker,From,To,Name,Sector og eventuelt ExitDate,ExitAdjClose. Datoer i ÅÅÅÅ-MM-DD. Tom To betyr fortsatt medlem.")
         custom=st.text_input("Ekstra symboler (maks 10)",placeholder="F.eks. OR.PA, MAERSK-B.CO")
     extra=list(dict.fromkeys(x.strip().upper() for x in custom.split(",") if x.strip() and len(x.strip())<=20 and all(c.isalnum() or c in ".-^=" for c in x.strip())))[:10]
     def selected(sym,a):
@@ -237,7 +238,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v5.6.1  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v5.6.2  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -283,11 +284,18 @@ if refresh or demo:
             with st.spinner("Henter kurser og beregner signaler …"):
                 cache_info={}
                 index_added=0
+                members=None
                 if demo:
                     p,volumes,quoted,opening=demo_prices(query)
                 else:
+                    if member_upload is not None:
+                        if archive is None:
+                            st.error("Last opp dagskurser for alle historiske medlemmer sammen med medlemsfilen.")
+                            st.stop()
+                        from oslo_history import membership
+                        members=membership(member_upload.getvalue())
                     if archive is not None:
-                        bars=daily.read_csv(archive.getvalue(),query)
+                        bars=daily.read_csv(archive.getvalue(),set(query)|set(members or {}))
                     else:
                         bars,cache_info=prices_for(query,period,daily.cutoff())
                     if index_upload is not None:
@@ -302,7 +310,7 @@ if refresh or demo:
                 ranked,errors=screen(p,symbols)
                 if ranked.empty: raise ValueError("Ingen instrumenter hadde nok fersk historikk.")
                 ranked,risk=enrich(p,volumes,ranked,quoted)
-                st.session_state.market_snapshot={"index_added":index_added,"prices":p,"cache_info":cache_info,"opening":opening,"source":"Demo" if demo else ("Parquet" if archive.name.lower().endswith(".parquet") else "CSV") if archive is not None else "Yahoo Finance","volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
+                st.session_state.market_snapshot={"members":members,"index_added":index_added,"prices":p,"cache_info":cache_info,"opening":opening,"source":"Demo" if demo else ("Parquet" if archive.name.lower().endswith(".parquet") else "CSV") if archive is not None else "Yahoo Finance","volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
                 st.session_state.signal_refresh_failed=False
                 if include_news and not demo:
                     refresh_news(symbols)

@@ -1,4 +1,12 @@
-# Investment Signal Tracker 5.5.2
+# Investment Signal Tracker 5.6.2
+
+## Dagshistorikk og medlemskap
+
+Velg opptil 30 år ved netthenting. Leverandøren kan ha kortere serier. Oppdater kurser sjekker et overlapp på 45 kalenderdager og henter hele serien på nytt ved avvik. Den lokale Parquet-bufferen på høyst 128 MiB inneholder bare offentlige symboler og forsvinner ved omstart. Ingen endring i Neon-grensene. Oppdateringen skjer ved skanning etter at timebufferen utløper. Det er ingen separat nattjobb.
+
+CSV eller Parquet med Ticker, Date, Open, Close, Adj Close og Volume kan lastes inn under Skannerinnstillinger. Dato er ÅÅÅÅ-MM-DD. CSV støtter semikolon med desimalkomma eller komma med desimalpunkt. Maks 200 MB og fem millioner rader. Ingen automatisk justering av råkurser. Bruk en konsistent serie med utbytte og splitt hensyntatt i Adj Close. En separat OSEBX GR-fil med Date og Last eller Close må ha minst 20 felles datoer med høyst 0,1 % avvik per dag. Velg dag/måned/år. Bare manglende verdier suppleres i økten.
+
+En valgfri CSV med Ticker,From,To,Name,Sector,ExitDate,ExitAdjClose avgrenser universet i Langsiktig. From og To er inklusive, tom To betyr fortsatt medlem. Bruk én rad per historisk periode og en unik ticker per verdipapir. Dagskursfilen må inneholde alle medlemmene og OSEBX.OL. Markedsutvalget må også ha ferske kurser for skanneren. Avnotering og uttreden fra indeks er forskjellige hendelser. Fyll kun ut de to siste feltene sammen ved dokumentert sluttoppgjør på samme justerte skala som prisene. Null betyr bekreftet totaltap. Oppgjøret holdes uten rente til sluttdato. Manglende utfall fører til utelatelse i hovedtesten. Dagens univers brukes hvis ingen medlemsfil er lastet opp.
 
 ## Langsiktig sammenligning mot OSEBX
 

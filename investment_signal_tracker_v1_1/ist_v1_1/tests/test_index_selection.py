@@ -56,3 +56,22 @@ class LongTests(unittest.TestCase):
         self.assertNotIn(start,bad["log"].entry.tolist())
         self.assertTrue(bad["missing"])
         self.assertFalse(bad["passed"])
+
+    def test_endpoint_control(self):
+        p=self.snap["prices"].copy()
+        p.loc[p.index[-40:-36],INDEX]=np.nan
+        result=run(dict(self.snap,prices=p),252,{})
+        self.assertEqual(len(result["extra"]),1)
+        self.assertAlmostEqual(result["extra"].index_return.iloc[-1],p[INDEX].iloc[-1]/p[INDEX].iloc[-253]-1)
+        self.assertFalse(result["passed"])
+
+    def test_membership(self):
+        from oslo_history import membership
+        p=self.snap["prices"]
+        first=self.snap["symbols"][0]
+        data="Ticker,From,To,Name,Sector\n"+"".join(
+            f"{s},2017-01-01,{('2021-12-01' if s==first else '')},Name,Sector\n" for s in self.snap["symbols"])
+        result=run(dict(self.snap,members=membership(data.encode())),126,{})
+        self.assertNotIn(first,result["live"].Ticker.tolist())
+        with self.assertRaises(ValueError):
+            membership((data+data.splitlines()[1]).encode())

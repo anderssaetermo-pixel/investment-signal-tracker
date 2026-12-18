@@ -11,6 +11,11 @@ def render(snap):
     cfg=st.session_state.get("plan5_saved",{})
     st.subheader("Er aksjevalgene bedre enn indeks?")
     st.caption("Oslo Børs · OSEBX før fondskostnader · en egen test av langsiktige aksjevalg")
+    members=snap.get("members")
+    if members:
+        st.caption(f"Historisk medlemsfil · {len(members)} selskaper · medlemskap vurderes på hver signaldato.")
+    else:
+        st.caption("Dagens utvalg. Avnoterte selskaper og tidligere indeksmedlemmer kan mangle.")
     prices=snap["prices"]
     if "OSEBX.OL" in prices:
         idx=prices["OSEBX.OL"].dropna()
@@ -23,7 +28,7 @@ def render(snap):
     st.caption(f"Testbeløp {cfg.get('capital',25000):,.0f} kr · kurtasje minst {cfg.get('fee',29):.2f} kr eller {cfg.get('rate',0):.3f} % · spread {cfg.get('spread',.15):.3f} %. Endres i Nytt forslag.")
     if snap["demo"]:
         st.warning("Syntetiske kurser. Ingen konklusjon om faktisk lønnsomhet.")
-    key=json.dumps(["5.6.0",h,active,slots,cfg],sort_keys=True,default=str)
+    key=json.dumps(["5.6.2",h,active,slots,cfg],sort_keys=True,default=str)
     cached=snap.get("_long55")
     if not cached or cached[0]!=key:
         with st.spinner("Tester aksjevalgene mot OSEBX på senere kursdata …"):
@@ -57,6 +62,16 @@ def render(snap):
     st.write(f"**{int(d.combined.gt(0).sum())} av {n} perioder i pluss** · {int(d.wins.sum())} av {count} aksjevalg slo indeks etter kostnader.")
     st.caption(f"{d.entry.min():%d.%m.%Y} – {d.exit.max():%d.%m.%Y} · {invested} perioder med aksjevalg · {n-invested} med kun indeks · {result['missing']} utelatt etter oppvarming. Hver periode måles separat.")
     st.write(f"Snitt per periode · indeks med aksjevalg **{d.combined.mean():+.2%}** · kun OSEBX **{d.index_return.mean():+.2%}**")
+    extra=result["extra"]
+    if not extra.empty:
+        with st.expander(f"Kontroll med observerte kjøps- og sluttkurser · {len(extra)} ekstra perioder"):
+            combined=pd.concat([d,extra],ignore_index=True)
+            st.write(f"**{int(combined.delta.gt(0).sum())} av {len(combined)} slo indeks** · snitt {100*combined.delta.mean():+.2f} pp mot OSEBX.")
+            st.caption("Samme valg og trening. Kun kravet om mellomliggende indekskurser er fjernet i denne kontrollen. Ingen kurser er fylt inn. Resultatet endrer ikke hovedtesten.")
+            st.dataframe(extra,hide_index=True,column_config={"day":"Signal","entry":"Kjøp","exit":"Slutt","names":"Aksjer",
+                "index_return":st.column_config.NumberColumn("OSEBX",format="percent"),
+                "combined":st.column_config.NumberColumn("Kombinert",format="percent"),
+                "delta":st.column_config.NumberColumn("Forskjell",format="percent")})
     if result["missing"]:
         st.caption(f"Kontrollen stopper fordi {result['missing']} perioder mangler. Se årsakene under «Kontroller hvert aksjevalg og resultat».")
     if n>=12:
@@ -75,7 +90,7 @@ def render(snap):
         st.caption(f"Modellanslag etter {result['cost']:.2%} samlet kjøps- og salgskostnad. Krever over 50 % anslått sjanse til å slå OSEBX og positiv anslått meravkastning. Sannsynlighetene er usikre.")
         def show(frame):
             table=frame[["Ticker","beat","edge","up","sector"]].copy()
-            table.insert(1,"Selskap",table.Ticker.map(lambda s:ASSETS[s][0]))
+            table.insert(1,"Selskap",table.Ticker.map(lambda s:members[s]["name"] if members else ASSETS[s][0]))
             table["edge"]*=100
             st.dataframe(table,hide_index=True,column_config={
                 "beat":st.column_config.NumberColumn("Slå OSEBX",format="percent"),

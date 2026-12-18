@@ -71,3 +71,40 @@ def supplement(bars,series):
     out.loc[new,"Adj Close"]=series[new]
     out.loc[new,"Close"]=series[new]
     return {**bars,SYMBOL:out.sort_index()},len(new)
+
+
+def membership(data):
+    """Each line describes a closed interval of index membership, not a price filter."""
+    if len(data)>2_000_000:
+        raise ValueError("Medlemsfilen er for stor.")
+    table=pd.read_csv(StringIO(data.decode("utf-8-sig")),sep=None,engine="python",dtype=str,keep_default_na=False)
+    if not {"Ticker","From","To","Name","Sector"}.issubset(table) or table.empty:
+        raise ValueError("Krever Ticker, From, To, Name og Sector.")
+    members={}
+    for r in table.to_dict("records"):
+        sym=r["Ticker"].strip().upper()
+        if not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,19}",sym) or sym==SYMBOL:
+            raise ValueError("Ugyldig ticker i medlemsfil.")
+        def stamp(value):
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}",value):
+                raise ValueError("Bruk ÅÅÅÅ-MM-DD i medlemsfil.")
+            return pd.Timestamp(value)
+        start=stamp(r["From"])
+        end=stamp(r["To"]) if r["To"] else pd.Timestamp("2200-01-01")
+        name=r["Name"].strip()
+        sector=r["Sector"].strip()
+        m=members.setdefault(sym,dict(name=name,sector=sector,periods=[],terminal=None))
+        if (not name or not sector or name!=m["name"] or sector!=m["sector"] or end<start or
+                any(start<=b and end>=a for a,b in m["periods"])):
+            raise ValueError("Kontroller navn, sektor og overlapp i medlemsperioder.")
+        m["periods"].append((start,end))
+        if r.get("ExitDate") or r.get("ExitAdjClose"):
+            day=stamp(r.get("ExitDate",""))
+            val=float(r.get("ExitAdjClose",""))
+            if not np.isfinite(val) or val<0 or m["terminal"] is not None:
+                raise ValueError("Ugyldig sluttoppgjør.")
+            m["terminal"]=(day,val)
+    for m in members.values():
+        if m["terminal"] and m["terminal"][0]<max(b for a,b in m["periods"]):
+            raise ValueError("Avnotering før siste medlemsdato.")
+    return members
