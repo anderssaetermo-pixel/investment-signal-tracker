@@ -92,12 +92,22 @@ def open_radar(page,symbol):
 def oslo_only():
     st.session_state.market_groups=["Oslo Børs"]
     st.session_state.scan_requested=True
-@st.cache_data(ttl=3600,show_spinner=False,max_entries=8)
+@st.cache_resource
+def public_cache_root():
+    import tempfile
+    return tempfile.TemporaryDirectory(prefix="ist_public_")
+
+
+@st.cache_data(ttl=3600,show_spinner=False,max_entries=3)
 def prices_for(symbols,period,until):
     from portfolio_tracking import configuration
     from quote_cache import sync
     try:
-        frames=daily.fetch(symbols,period,until=until)
+        from rolling_archive import refresh as update_bars
+        try:
+            frames=update_bars(symbols,period,until,public_cache_root().name)
+        except (OSError,ValueError,ImportError):
+            frames=daily.fetch(symbols,period,until=until)
     except Exception:
         frames={}
     cfg=configuration()
@@ -210,6 +220,9 @@ with st.sidebar:
     with st.expander("Skannerinnstillinger"):
         period=st.selectbox("Kurshistorikk",["2y","5y","10y","20y","30y"],index=2,help="Lengre serier brukes der kilden har dekning. Filimport bruker alle datoer i filen.")
         archive=st.file_uploader("Valgfri dagskursfil (CSV eller Parquet)",type=["csv","parquet"],help="Brukes ved neste skann i stedet for netthenting. Fjern filen for å hente kurser på nytt.")
+        from oslo_history import URL
+        index_upload=st.file_uploader("Suppler OSEBX GR (CSV)",type=["csv"],help="Velg dag/måned/år og opprinnelige indeksnivåer. Kun manglende kurser legges til i økten.")
+        st.caption(f"[Hent OSEBX GR fra Euronext]({URL}) · Bruk dag/måned/år og minst 20 felles dager.")
         custom=st.text_input("Ekstra symboler (maks 10)",placeholder="F.eks. OR.PA, MAERSK-B.CO")
     extra=list(dict.fromkeys(x.strip().upper() for x in custom.split(",") if x.strip() and len(x.strip())<=20 and all(c.isalnum() or c in ".-^=" for c in x.strip())))[:10]
     def selected(sym,a):
@@ -224,7 +237,7 @@ with st.sidebar:
     side_refresh=st.button("Oppdater kurser",type="primary",width="stretch",key="side_refresh",disabled=tab in STANDALONE)
     demo=st.button("Prøv med syntetiske testdata",width="stretch",disabled=tab in STANDALONE)
     st.divider()
-    st.caption("v5.6.0  ·  Dagskurser  ·  Ingen automatisk handel")
+    st.caption("v5.6.1  ·  Dagskurser  ·  Ingen automatisk handel")
     if tab in STANDALONE: st.caption("Markedsskanning er tilgjengelig fra Markedsoversikt.")
     
 if tab=="Min portefølje":
@@ -269,6 +282,7 @@ if refresh or demo:
         try:
             with st.spinner("Henter kurser og beregner signaler …"):
                 cache_info={}
+                index_added=0
                 if demo:
                     p,volumes,quoted,opening=demo_prices(query)
                 else:
@@ -276,12 +290,19 @@ if refresh or demo:
                         bars=daily.read_csv(archive.getvalue(),query)
                     else:
                         bars,cache_info=prices_for(query,period,daily.cutoff())
+                    if index_upload is not None:
+                        from oslo_history import reference,supplement
+                        try:
+                            bars,index_added=supplement(bars,reference(index_upload.getvalue(),daily.cutoff()))
+                        except ValueError as issue:
+                            st.error(f"Kunne ikke koble indeksfilen. {issue}")
+                            st.stop()
                     p,volumes,quoted,opening=daily.matrices(bars)
                 if p.empty: raise ValueError("Datakilden svarte uten kurser.")
                 ranked,errors=screen(p,symbols)
                 if ranked.empty: raise ValueError("Ingen instrumenter hadde nok fersk historikk.")
                 ranked,risk=enrich(p,volumes,ranked,quoted)
-                st.session_state.market_snapshot={"prices":p,"cache_info":cache_info,"opening":opening,"source":"Demo" if demo else ("Parquet" if archive.name.lower().endswith(".parquet") else "CSV") if archive is not None else "Yahoo Finance","volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
+                st.session_state.market_snapshot={"index_added":index_added,"prices":p,"cache_info":cache_info,"opening":opening,"source":"Demo" if demo else ("Parquet" if archive.name.lower().endswith(".parquet") else "CSV") if archive is not None else "Yahoo Finance","volumes":volumes,"unadjusted":p.attrs.get("unadjusted",[]),"quotes":quoted,"ranked":ranked,"risk":risk,"errors":errors,"symbols":symbols,"demo":demo,"time":dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")}
                 st.session_state.signal_refresh_failed=False
                 if include_news and not demo:
                     refresh_news(symbols)
@@ -327,6 +348,8 @@ if tab in ("Markedsoversikt","Oslo Børs","Kjøp og salg","Instrument") and not 
     else:
         st.caption("Nyhetsvekting er slått av.")
     method()
+if snap.get("index_added"):
+    st.caption(f"Supplert med {snap['index_added']} OSEBX-kurser fra indeksfilen i denne økten.")
 if is_demo: st.error("DEMO: Alle priser, volum og resultater er syntetiske.")
 if tab not in ("Signaler","Porteføljebygger"): st.caption(f"Skannet {snap['time'][:16].replace('T',' ')} UTC · {len(rank)}/{len(snap['symbols'])} analysert")
 dates=pd.to_datetime(rank.Dato)

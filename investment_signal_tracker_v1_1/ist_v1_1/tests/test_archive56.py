@@ -28,3 +28,35 @@ class Archive(unittest.TestCase):
             return self.f
         fetch(["EQNR.OL"],"30y",fake,pd.Timestamp("2026-12-18"))
         self.assertEqual(calls[0]["start"],"1996-12-18")
+
+    def test_increment(self):
+        from tempfile import TemporaryDirectory
+        from rolling_archive import refresh
+        f=pd.concat([self.f]*50,ignore_index=True)
+        f.index=pd.bdate_range("2005-01-03",periods=len(f))
+        calls=[]
+        def fake(names,**kwargs):
+            calls.append(kwargs)
+            return f.loc[kwargs["start"]:]
+        with TemporaryDirectory() as path:
+            for i in (97,98):
+                result=refresh(["DNB.OL"],"30y",f.index[i],path,fake)
+                self.assertEqual(len(result["DNB.OL"]),i)
+            self.assertEqual((f.index[98]-pd.Timestamp(calls[-1]["start"])).days,45)
+            f["Adj Close"]*=.9
+            out=refresh(["DNB.OL"],"30y",f.index[99],path,fake)
+            self.assertTrue(calls[-1]["start"].startswith("1975"))
+            self.assertEqual(out["DNB.OL"].iloc[0]["Adj Close"],.9)
+
+    def test_index(self):
+        from oslo_history import reference,supplement
+        idx=pd.bdate_range("2020-01-01",periods=23)
+        data="OSEBX GR\nDate;ISIN;Last\n"+"".join(f"{d:%d/%m/%Y};NO0007035327;1123,45\n" for d in idx)
+        extra=reference(data.encode(),pd.Timestamp("2021-01-01"))
+        f=pd.DataFrame(1123.45,index=idx[1:].delete(4),columns=self.f.columns)
+        out,count=supplement({"OSEBX.OL":f},extra)
+        self.assertEqual(count,2)
+        self.assertEqual(len(f),21)
+        self.assertTrue(out["OSEBX.OL"]["Open"].isna().sum()==2)
+        with self.assertRaises(ValueError):
+            supplement({"OSEBX.OL":f},extra*1.1)
