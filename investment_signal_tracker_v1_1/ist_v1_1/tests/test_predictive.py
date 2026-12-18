@@ -44,3 +44,18 @@ class PredictiveTests(unittest.TestCase):
         for p in [self.p.iloc[:300],self.p.drop(columns=INDEX)]:
             with self.assertRaises(ValueError):
                 run(p,self.names)
+
+    def test_net_hurdle(self):
+        from predictive import roundtrip
+        self.assertEqual(roundtrip({"reserve":100}),(0.,None))
+        amount,h=roundtrip({"fee":29.,"rate":.15})
+        self.assertEqual(amount,4500)
+        self.assertAlmostEqual(h,71.5/4500)
+        free=run(self.p,self.names)
+        net=run(self.p,self.names,hurdle=h)
+        np.testing.assert_allclose(free["live"].Nettogevinst,free["live"].Oppgang)
+        np.testing.assert_allclose(free["log"].up,free["log"].net_error)
+        self.assertTrue((net["live"].Nettogevinst<=net["live"].Oppgang).all())
+        self.assertLess(net["log"].net_actual.mean(),free["log"].net_actual.mean())
+        self.assertTrue((net["log"]["last"]<=net["log"].day).all())
+        self.assertTrue(np.isfinite(net["net_ci"]).all())

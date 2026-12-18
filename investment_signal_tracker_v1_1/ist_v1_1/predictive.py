@@ -26,8 +26,8 @@ def design(p,b):
     return np.clip(a,-5,5)
 
 
-def fit(x,y,w,current):
-    """Date-weighted ridge and two penalized logistic fits. Intercepts unpenalized."""
+def fit(x,y,w,current,hurdle=0.):
+    """Date-weighted ridge and three penalized logistic fits. Intercepts unpenalized."""
     center=np.average(x,axis=0,weights=w)
     sd=np.maximum(np.sqrt(np.average((x-center)**2,axis=0,weights=w)),1e-5)
     def matrix(z):
@@ -49,7 +49,10 @@ def fit(x,y,w,current):
                 break
         return expit(query@coef)
     coeff=np.linalg.solve((x.T*w)@x+penalty,x.T@(w*np.clip(y[:,1],-.5,.5)))
-    return np.column_stack([logistic(y[:,0]>0),logistic(y[:,1]>0),query@coeff])
+    up=logistic(y[:,0]>0)
+    net=logistic(y[:,0]>hurdle) if hurdle else up
+    # A net gain is a subset of positive returns. Enforce this out of sample too.
+    return np.column_stack([up,logistic(y[:,1]>0),query@coeff,np.minimum(up,net)])
 
 
 def past(t):
@@ -84,7 +87,20 @@ def gain_ci(delta):
     return np.quantile(np.array(delta)[idx].mean(axis=1),[.025,.975])
 
 
-def run(prices,names,unadjusted=(),asof=None):
+def roundtrip(settings):
+    """Fixed notional per slot. Same sell value as buy, including spread both ways."""
+    from portfolio_builder import order_cost
+    amount=settings.get("capital",25000)*min(settings.get("cap",30)/100,
+        (100-settings.get("reserve",10))/100/settings.get("k",5))
+    if not amount>0:
+        return 0.,None
+    fee=order_cost(amount,settings.get("fee",29.),settings.get("rate",0.)*100,settings.get("spread",.15)*100)
+    return amount,2*float(fee)/amount
+
+
+def run(prices,names,unadjusted=(),asof=None,hurdle=0.):
+    if not np.isfinite(hurdle) or hurdle<0:
+        raise ValueError("Ugyldig kostnadsgrense.")
     cols=list(dict.fromkeys(s for s in names if s in prices and s not in unadjusted
                             and s in ASSETS and ASSETS[s][1]=="Oslo Børs"))
     if len(cols)<9 or INDEX not in prices or INDEX in unadjusted:
@@ -137,11 +153,12 @@ def run(prices,names,unadjusted=(),asof=None):
         if not query.any():
             continue
         a,y,w=(np.concatenate(v) for v in zip(*(trained[i] for i in ids)))
-        pred=fit(a,y,w,X[t,query])
+        pred=fit(a,y,w,X[t,query],hurdle)
+        net_base=np.average(y[:,0]>hurdle,weights=w)
         ref=baseline([history[i] for i in past(t) if i in history],states[t])[query]
         rates=np.average(y>0,weights=w,axis=0)
         if t==stop:
-            live=pd.DataFrame({"Ticker":np.array(cols)[query],"Oppgang":pred[:,0],"Slå OSEBX":pred[:,1],
+            live=pd.DataFrame({"Ticker":np.array(cols)[query],"Nettogevinst":pred[:,3],"Oppgang":pred[:,0],"Slå OSEBX":pred[:,1],
                                "Mot indeks (pp)":100*pred[:,2],"Dagens metode (pp)":100*ref[:,1]})
             break
         if t not in outcomes:
@@ -154,14 +171,16 @@ def run(prices,names,unadjusted=(),asof=None):
             skipped+=1
             continue
         y0=actual[common]
-        u,e,edge=pred[common].T
+        u,e,edge,net=pred[common].T
+        profit=y0[:,0]>hurdle
         up,beat=(y0>0).T
-        calibration.append(pd.DataFrame(dict(p=e,actual=beat,day=x.index[t],weight=1/len(e))))
+        calibration.append(pd.DataFrame(dict(p=e,actual=beat,net=net,profit=profit,day=x.index[t],weight=1/len(e))))
         def loss(z):
             return float(np.mean(z**2))
         tests.append(dict(day=x.index[t],last=x.index[max(ids)+H+1],exit=x.index[t+H+1],
                      n=len(u),missing=int((~complete).sum()),up=loss(u-up),old=loss(ref[common,0]-up),
-                     naive=loss(rates[0]-up),beat=loss(e-beat),base=loss(rates[1]-beat),
+                     net_error=loss(net-profit),net_base=loss(net_base-profit),
+                     net_actual=profit.mean(),net_mean=net.mean(),naive=loss(rates[0]-up),beat=loss(e-beat),base=loss(rates[1]-beat),
                      mae=np.abs(edge-y0[:,1]).mean(),old_mae=np.abs(ref[common,1]-y0[:,1]).mean(),
                      zero_mae=np.abs(y0[:,1]).mean(),bias=(e-beat).mean()))
     if live is None or len(tests)<8:
@@ -169,4 +188,4 @@ def run(prices,names,unadjusted=(),asof=None):
     log=pd.DataFrame(tests)
     ci=gain_ci(log.base-log.beat)
     return dict(date=x.index[-1],train=len(ids),observations=len(w),log=log,live=live,
-                skipped=skipped,ci=ci,calibration=pd.concat(calibration,ignore_index=True))
+                skipped=skipped,ci=ci,net_ci=gain_ci(log.net_base-log.net_error),calibration=pd.concat(calibration,ignore_index=True))

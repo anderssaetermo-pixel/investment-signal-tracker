@@ -3,18 +3,28 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 from tracker import ASSETS
-from predictive import run
+from predictive import run,roundtrip
 
 
 def panel(snap,expanded=False):
     with st.expander("Prediksjon · Kan aksjen slå OSEBX på 21 handelsdager?",expanded=expanded):
-        st.caption("Modellen lærer fra kursene i Oslo-utvalget ditt. Anslagene er før kostnader og påvirker ikke kjøpssignalene.")
+        amount,hurdle=roundtrip(st.session_state.get("plan5_saved",{}))
+        if hurdle is None or hurdle>=1:
+            st.info("Velg et positivt beløp per plass som dekker kostnadene under Nytt forslag.")
+            return
+        st.caption(f"Nettogevinst betyr at avkastningen overstiger {hurdle:.2%} ved {amount:,.0f} kr per aksjeposisjon. "
+                   "Kjøp og salg beregnes ved samme beløp før skatt. Endre satser under Nytt forslag. Øvrige anslag er før kostnader.")
+        if snap["demo"]:
+            st.warning("Syntetiske kurser. Resultatene sier ingenting om faktisk lønnsomhet.")
+        if snap.get("_pred_cost")!=hurdle:
+            snap.pop("_pred52",None)
         if "_pred52" not in snap:
             if not expanded and not st.button("Tren og test på historiske kurser"):
                 return
             with st.spinner("Trener på tidligere perioder og tester på senere kurser …"):
                 try:
-                    snap["_pred52"]=run(snap["prices"],snap["symbols"],snap["unadjusted"])
+                    snap["_pred52"]=run(snap["prices"],snap["symbols"],snap["unadjusted"],hurdle=hurdle)
+                    snap["_pred_cost"]=hurdle
                 except ValueError as exc:
                     st.info(str(exc))
                     return
@@ -24,6 +34,14 @@ def panel(snap,expanded=False):
         m=log.mean(numeric_only=True)
         st.write(f"**{len(log)} separate testperioder** · {log.day.min():%d.%m.%Y} – {log.exit.max():%d.%m.%Y} · {int(m['n']*len(log)+.5):,} sammenligninger")
         st.caption(f"Siste trening per {result['date']:%d.%m.%Y} · {result['train']} perioder · {result['observations']:,} aksjeobservasjoner. Flere aksjer på samme dato er ikke uavhengige tester.")
+        st.markdown("**Dekket gevinsten kjøp og salg?**")
+        st.write(f"I gjennomsnitt anslo modellen {m.net_mean:.1%} sannsynlighet for nettogevinst. Faktisk andel var {m.net_actual:.1%}. Hver testdato teller likt.")
+        low,high=result["net_ci"]
+        st.caption(f"Brier-feil for nettogevinst · modell {m.net_error:.4f} · historisk grunnrate {m.net_base:.4f} · 95 % intervall for forbedring [{low:+.4f}, {high:+.4f}].")
+        if low<=0 or len(log)<24:
+            st.warning("Nettoprognosen har ikke vist en klar fordel mot historisk grunnrate. Høy treffandel alene kan skjule store tap.")
+        else:
+            st.info("Lavere feil for nettogevinst i denne testen. Gevinstens størrelse og tapsrisiko må vurderes separat.")
         if ci[0]<=0 or len(log)<24:
             st.warning("Ingen klar forbedring mot grunnraten for å slå indeks. Bruk prognosene som en ekstra kontroll.")
         else:
@@ -39,27 +57,32 @@ def panel(snap,expanded=False):
         else:
             st.markdown("**Anslag per aksje · neste 21 handelsdager**")
             current.insert(1,"Selskap",current.Ticker.map(lambda s:ASSETS[s][0]))
-            current=current.sort_values("Slå OSEBX",ascending=False)
+            current=current.sort_values("Nettogevinst",ascending=False)
             st.dataframe(current.round(4),hide_index=True,width="stretch",column_config={
+                "Nettogevinst":st.column_config.NumberColumn(format="percent"),
                 "Oppgang":st.column_config.NumberColumn(format="percent"),
                 "Slå OSEBX":st.column_config.NumberColumn(format="percent"),
                 "Mot indeks (pp)":st.column_config.NumberColumn(format="%.2f"),
                 "Dagens metode (pp)":st.column_config.NumberColumn(format="%.2f")})
             st.caption("Oppgang og å slå indeks er separate sannsynligheter. En aksje kan falle mindre enn indeksen. Anslått meravkastning beregnes separat og kan ha motsatt fortegn.")
+            current["Kostnadsgrense (%)"]=100*hurdle
             current["Kursdato"]=str(result["date"].date())
             current["Demo"]=snap["demo"]
             st.download_button("Last ned prognosene",current.to_csv(index=False).encode("utf-8-sig"),"oslo_21d.csv")
         with st.expander("Hvor godt traff sannsynlighetene?"):
             cal=result["calibration"]
+            target=st.radio("Sjekk treffsikkerhet",["Nettogevinst","Slå OSEBX"],horizontal=True,key="pred_check")
+            if target=="Nettogevinst":
+                cal=cal.assign(p=cal.net,actual=cal.profit)
             bins=pd.cut(cal.p,[0,.4,.45,.5,.55,.6,1],include_lowest=True)
             rows=[]
             for band,d in cal.groupby(bins,observed=True):
                 rows.append({"Anslag":str(band),"Perioder":d.day.nunique(),"Observasjoner":len(d),
                     "Anslått (%)":100*np.average(d.p,weights=d.weight),
-                    "Slo OSEBX (%)":100*np.average(d.actual,weights=d.weight)})
+                    "Faktisk (%)":100*np.average(d.actual,weights=d.weight)})
             st.dataframe(pd.DataFrame(rows).round(1),hide_index=True)
-            st.caption("Sammenlign modellens anslag med andelen som faktisk slo OSEBX. Hver testdato har samlet lik vekt.")
-            st.write("To logistiske regresjoner estimerer oppgang og overprestasjon. En egen lineær regresjon med regularisering estimerer meravkastning. Modellen bruker relativt momentum, volatilitet, fall fra topp og avstand til trend. Ekstrem meravkastning begrenses til ±50 prosentpoeng ved trening.")
+            st.caption("Sammenlign modellens anslag med andelen som oppfylte valgt mål. Hver testdato har samlet lik vekt.")
+            st.write("Tre logistiske regresjoner estimerer oppgang, nettogevinst og overprestasjon. Nettosannsynlighet begrenses til sannsynligheten for oppgang. En egen lineær regresjon med regularisering estimerer meravkastning. Modellen bruker relativt momentum, volatilitet, fall fra topp og avstand til trend. Ekstrem meravkastning begrenses til ±50 prosentpoeng ved trening.")
             st.write("Minst 24 tidligere perioder før første test. Fra neste sluttkurs til 21 handelsdager senere. Hele markedet holdes utenfor treningen på hver testdato. Bare avsluttede utfall brukes. Grunnraten er historisk treffandel uten aksjespesifikke signaler.")
-            st.caption(f"Sammenligningen gjelder felles datadekning. {result['skipped']} testperioder utelatt etter oppvarming og {int(log.missing.sum())} manglende eller usikre utfall i de brukte periodene. Dagens selskapsutvalg, manglende avnoteringer og utelatte kurshopp over 60 % kan gi skjevheter. Intervallet er et omtrentlig blokkbootstrap med tre perioder per blokk. Nyheter, regnskap og kostnader er utelatt.")
+            st.caption(f"Sammenligningen gjelder felles datadekning. {result['skipped']} testperioder utelatt etter oppvarming og {int(log.missing.sum())} manglende eller usikre utfall i de brukte periodene. Dagens selskapsutvalg, manglende avnoteringer og utelatte kurshopp over 60 % kan gi skjevheter. Intervallet er et omtrentlig blokkbootstrap med tre perioder per blokk. Nyheter og regnskap er utelatt. Kostnadsgrensen er fast gjennom testen og tar ikke hensyn til individuelle posisjonsvekter.")
             st.download_button("Last ned testhistorikk",log.to_csv(index=False).encode('utf-8-sig'),"oslo_test_21d.csv")
