@@ -1,4 +1,6 @@
-# Investment Signal Tracker 5.6.2
+# Investment Signal Tracker 5.6.3
+
+Under Langsiktig kan samme regel prøves på separate utvalg i USA, Sverige, Danmark og Finland. Referansene er SPY, EWD, EDEN og EFNL. Bruker justerte fondskurser i NOK på felles handelsdager. Valuta hentes fra siste kjente dag innen fire kalenderdager. Ulike stengetider, fondskostnader, utvalg basert på dagens selskaper og forenklet kurtasje gjør sammenligningen usikker. Ingen data fra kontrollene trener Oslo-modellen.
 
 ## Dagshistorikk og medlemskap
 

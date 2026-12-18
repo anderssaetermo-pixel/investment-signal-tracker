@@ -26,9 +26,12 @@ def render(snap):
     active=b.slider("Maks i enkeltaksjer (%)",5,100,30,5,key="long_share")
     slots=c.number_input("Antall plasser",1,10,3,key="long_slots")
     st.caption(f"Testbeløp {cfg.get('capital',25000):,.0f} kr · kurtasje minst {cfg.get('fee',29):.2f} kr eller {cfg.get('rate',0):.3f} % · spread {cfg.get('spread',.15):.3f} %. Endres i Nytt forslag.")
+    from market_controls import render as controls
+    if not snap["demo"]:
+        controls(h,cfg,active,slots)
     if snap["demo"]:
         st.warning("Syntetiske kurser. Ingen konklusjon om faktisk lønnsomhet.")
-    key=json.dumps(["5.6.2",h,active,slots,cfg],sort_keys=True,default=str)
+    key=json.dumps(["5.6.3",h,active,slots,cfg],sort_keys=True,default=str)
     cached=snap.get("_long55")
     if not cached or cached[0]!=key:
         with st.spinner("Tester aksjevalgene mot OSEBX på senere kursdata …"):

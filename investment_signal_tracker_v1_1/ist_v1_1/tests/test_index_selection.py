@@ -75,3 +75,19 @@ class LongTests(unittest.TestCase):
         self.assertNotIn(first,result["live"].Ticker.tolist())
         with self.assertRaises(ValueError):
             membership((data+data.splitlines()[1]).encode())
+
+    def test_control_market(self):
+        from market_controls import currencies,MARKETS
+        symbols=list(MARKETS["Sverige"][2])[:15]+["EWD"]
+        bars={}
+        for s,orig in zip(symbols,self.snap["symbols"]):
+            x=self.snap["prices"][orig]
+            bars[s]=pd.DataFrame({"Close":x,"Adj Close":x,"Volume":1e6,"Open":x})
+        for s,value in [("SEKNOK=X",1.),("USDNOK=X",10.)]:
+            bars[s]=bars["EWD"]*0+value
+        snap=currencies("Sverige",bars)
+        self.assertEqual(snap["prices"].EWD.iloc[-1],bars["EWD"]["Close"].iloc[-1]*10)
+        self.assertFalse(run(snap,126,{})["passed"])
+        del bars["EWD"]
+        with self.assertRaises(ValueError):
+            currencies("Sverige",bars)

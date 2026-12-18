@@ -44,19 +44,23 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
     omit=exclusions(settings.get("omit",[]))|set(snap["unadjusted"])
     raw=snap["prices"].sort_index()
     members=snap.get("members")
+    reference=snap.get("reference",INDEX)
+    sectors=snap.get("research_sectors")
     if members and (set(members)-set(raw) or set(members)&set(snap["unadjusted"])):
         raise ValueError("Medlemsfilen inneholder selskaper uten justerte kursserier. Ta med historiske aksjer i dagskursfilen.")
     names=sorted((set(members) if members else {s for s in snap["symbols"] if s in raw and s in ASSETS and ASSETS[s][1]=="Oslo Børs"})-omit)
-    if len(names)<9 or INDEX not in raw or INDEX in omit:
+    if sectors:
+        names=sorted((set(sectors)&set(raw))-omit)
+    if len(names)<9 or reference not in raw or reference in omit:
         raise ValueError("Krever justert OSEBX og minst ni Oslo-aksjer.")
     if asof is not None:
         raw=raw.loc[:pd.Timestamp(asof)]
-    panel=raw[names+[INDEX]].dropna(how="all")
+    panel=raw[names+[reference]].dropna(how="all")
     panel=panel.where(np.isfinite(panel)&(panel>0))
-    if panel.index.has_duplicates or len(panel)<252+h+MIN_TRAIN*21 or pd.isna(panel[INDEX].iloc[-1]):
+    if panel.index.has_duplicates or len(panel)<252+h+MIN_TRAIN*21 or pd.isna(panel[reference].iloc[-1]):
         raise ValueError("Velg ti års historikk og oppdater kursene. Siste indekskurs må være tilgjengelig.")
     df=panel[names]
-    b=panel[INDEX]
+    b=panel[reference]
     X=design(df,b)
     q=snap["quotes"].reindex_like(df)
     v=snap["volumes"].reindex_like(df)
@@ -133,7 +137,7 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
         forecast=fit(a,y,w,X[t,mask])
         base=np.average(y[:,1]>0,weights=w)
         symbols=np.array(names)[mask]
-        ranks=pd.DataFrame(dict(Ticker=symbols,sector=[members[s]["sector"] if members else ASSETS[s][3] for s in symbols],
+        ranks=pd.DataFrame(dict(Ticker=symbols,sector=[members[s]["sector"] if members else sectors[s] if sectors else ASSETS[s][3] for s in symbols],
                                 up=forecast[:,0],beat=forecast[:,1],edge=forecast[:,2]))
         ranks=ranks.sort_values(["beat","edge","Ticker"],ascending=[False,False,True])
         picks=choose(ranks,slots,settings.get("sectors",2))
@@ -168,4 +172,4 @@ def run(snap,h,settings,active=30,slots=3,asof=None):
     missing=len(skipped)
     log=pd.DataFrame(tests)
     return dict(live=live,log=log,extra=pd.DataFrame(extra),skipped=skipped,date=panel.index[-1],missing=missing,cost=cost,amount=amount,
-                share=share,passed=evidence(log,missing) and not snap["demo"])
+                share=share,passed=not sectors and evidence(log,missing) and not snap["demo"])
